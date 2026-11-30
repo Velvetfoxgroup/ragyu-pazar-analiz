@@ -565,6 +565,17 @@ describe('Ürün düzenleme paneli (kalem simgesi)', () => {
     expect((await editor.get(`/api/products/${pid}/edit`)).body.product.name).toBe('Dana Antrikot Dry Aged');
   });
 
+  it('görsel adresi kaydedilir; ürün listesi (imageUrl) ve ürün detayı (image_url) ekranda göstermek için döner; boş değer görseli kaldırır', async () => {
+    const url = 'https://www.ragyu.example/gorsel/antrikot.jpg';
+    expect((await patch(editor, `/api/products/${pid}`, { imageUrl: url })).status).toBe(200);
+    expect((await editor.get(`/api/products/${pid}`)).body.product.image_url).toBe(url);
+    const list = (await editor.get('/api/products').query({ q: 'Antrikot', stock: 'all', pageSize: 100 })).body;
+    const row = list.rows.find((r: any) => r.productId === pid); expect(row.imageUrl).toBe(url);
+    expect((await patch(editor, `/api/products/${pid}`, { imageUrl: 'ftp://x.example/a.jpg' })).status).toBe(400);
+    expect((await patch(editor, `/api/products/${pid}`, { imageUrl: '' })).status).toBe(200);
+    expect((await editor.get(`/api/products/${pid}`)).body.product.image_url).toBeNull();
+  });
+
   it('birim türü değişince uyarı döner', async () => {
     const r = await patch(editor, `/api/products/${pid}`, { variants: [{ id: v1000, packQty: 2, packUnit: 'adet' }] });
     expect(r.status).toBe(200); expect(r.body.warnings[0]).toContain('birim türü değişti');

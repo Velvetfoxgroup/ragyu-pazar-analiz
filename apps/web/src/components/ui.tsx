@@ -95,3 +95,16 @@ export function LineChart({ series, height = 180 }: { series: { name: string; co
   );
 }
 export const COLORS = ['#141ed2', '#0b6e8a', '#1a7f4b', '#9a6700', '#6b3fa0', '#0e7490', '#b45309', '#475569'];
+
+
+/** Ürün görseli: yalnızca http/https adresleri gösterilir; adres yoksa/bozuksa nötr yer tutucu çıkar.
+ *  no-referrer: bazı siteler başka alan adından gelen (Referer'lı) görsel isteklerini engeller. */
+export function ProductImage({ src, size = 40, alt = '' }: { src?: string | null; size?: number; alt?: string }) {
+  const ok = typeof src === 'string' && /^https?:\/\//i.test(src.trim());
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [src]);
+  const box: React.CSSProperties = { width: size, height: size, borderRadius: 6, border: '1px solid var(--line)', background: '#f3f4f6', flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', color: '#9ca3af', fontSize: Math.max(12, Math.round(size / 2.4)) };
+  if (!ok || failed) return <span style={box} className="pimg-ph" role="img" aria-label={alt ? `${alt} (görsel yok)` : 'Görsel yok'} title={src && failed ? 'Görsel yüklenemedi' : undefined}>▣</span>;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src!.trim()} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ ...box, objectFit: 'cover' }} />;
+}
