@@ -6,6 +6,8 @@ import { api, downloadUrl } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { Shell, useLoad, Err, Loading, PosBadge, Modal, Field, useMe, can } from '@/components/ui';
 import { tl, pct, pack } from '@/lib/format';
+import { ProductEditPanel } from '@/components/product-edit-panel';
+import { BulkEditModal } from '@/components/bulk-edit-modal';
 
 const POS = ['most_expensive', 'above_avg', 'avg', 'below_avg', 'same', 'cheapest', 'none'];
 
@@ -24,14 +26,16 @@ function AddProduct({ onClose, onDone }: { onClose: () => void; onDone: (id: str
 function Inner() {
   const me = useMe(); const sp = useSearchParams(); const router = useRouter();
   const [q, setQ] = useState(sp.get('q') ?? ''); const [cat, setCat] = useState(''); const [pos, setPos] = useState<string[]>(sp.get('position') ? sp.get('position')!.split(',') : []);
-  const [stock, setStock] = useState('in'); const [ship, setShip] = useState(false); const [unm, setUnm] = useState(false); const [page, setPage] = useState(1); const [view, setView] = useState<'table' | 'card'>('table'); const [sort, setSort] = useState('name'); const [dir, setDir] = useState('asc'); const [add, setAdd] = useState(false);
+  const [stock, setStock] = useState('in'); const [ship, setShip] = useState(false); const [unm, setUnm] = useState(false); const [page, setPage] = useState(1); const [view, setView] = useState<'table' | 'card'>('table'); const [sort, setSort] = useState('name'); const [dir, setDir] = useState('asc'); const [add, setAdd] = useState(false); const [sel, setSel] = useState<string[]>([]); const [bulk, setBulk] = useState(false); const [edit, setEdit] = useState<{ productId: string; variantId: string } | null>(null);
   const query = { q, category: cat, position: pos.join(','), stock, includeShipping: ship ? '1' : '', unmatched: unm ? '1' : '', page, pageSize: view === 'card' ? 24 : 25, sort, dir };
-  const { data, error, loading } = useLoad(() => api('/products', { query }), [JSON.stringify(query)]);
+  const { data, error, loading, reload } = useLoad(() => api('/products', { query }), [JSON.stringify(query)]);
   const cats = useLoad(() => api<string[]>('/categories'), []);
   const th = (k: string, label: string, r = false) => <th className={r ? 'r' : ''} style={{ cursor: 'pointer' }} onClick={() => { if (sort === k) setDir(dir === 'asc' ? 'desc' : 'asc'); else { setSort(k); setDir('asc'); } setPage(1); }}>{label}{sort === k ? (dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return (<>
     {add && <AddProduct onClose={() => setAdd(false)} onDone={(id) => router.push(`/urunler/${id}`)} />}
+    {edit && <ProductEditPanel productId={edit.productId} variantId={edit.variantId} onClose={() => setEdit(null)} onSaved={() => { reload(); cats.reload?.(); }} />}
+    {bulk && <BulkEditModal variantIds={sel} onClose={() => setBulk(false)} onDone={() => { setSel([]); reload(); cats.reload?.(); }} />}
     <div className="card">
       <div className="row">
         <div><label>Ara (ad, kod, SKU)</label><input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Örn. antrikot" /></div>
@@ -49,14 +53,15 @@ function Inner() {
     <Err msg={error} /><Loading on={loading && !data} />
     {data && <>
       {data.meta.shippingIncluded && <div className="note">Bu görünümde kargo ücreti bilinen rakip tekliflerine <b>dahil edilmiştir</b>. Ragyu fiyatına kargo eklenmez.</div>}
-      {view === 'table' ? <div className="card tw"><table><thead><tr><th>Durum</th>{th('name', 'Ürün')}<th>Paket</th>{th('ownUnitPrice', 'Ragyu TL/kg', true)}{th('min', 'En düşük TL/kg', true)}<th className="r">Ortalama</th>{th('diffPct', 'Fark', true)}{th('count', 'Güvenilir rakip', true)}</tr></thead><tbody>
-        {data.rows.map((r: any) => <tr key={r.variantId}><td><PosBadge k={r.position.key} />{r.position.rank && <div className="sub">{r.position.rank}. sıra</div>}</td>
+      {sel.length > 0 && can(me, 'catalog:write') && <div className="note row" style={{ justifyContent: 'space-between' }}><span><b>{sel.length}</b> kayıt seçili</span><span className="row"><button className="btn sm pri" onClick={() => setBulk(true)}>Toplu düzenle</button><button className="btn sm" onClick={() => setSel([])}>Seçimi temizle</button></span></div>}
+      {view === 'table' ? <div className="card tw"><table><thead><tr>{can(me, 'catalog:write') && <th><input type="checkbox" aria-label="Sayfadaki tümünü seç" checked={data.rows.length > 0 && data.rows.every((r: any) => sel.includes(r.variantId))} onChange={(e) => setSel(e.target.checked ? [...new Set([...sel, ...data.rows.map((r: any) => r.variantId)])] : sel.filter((id) => !data.rows.some((r: any) => r.variantId === id)))} /></th>}<th>Durum</th>{th('name', 'Ürün')}<th>Paket</th>{th('ownUnitPrice', 'Ragyu TL/kg', true)}{th('min', 'En düşük TL/kg', true)}<th className="r">Ortalama</th>{th('diffPct', 'Fark', true)}{th('count', 'Güvenilir rakip', true)}{can(me, 'catalog:write') && <th></th>}</tr></thead><tbody>
+        {data.rows.map((r: any) => <tr key={r.variantId}>{can(me, 'catalog:write') && <td><input type="checkbox" aria-label={`${r.name} seç`} checked={sel.includes(r.variantId)} onChange={(e) => setSel(e.target.checked ? [...sel, r.variantId] : sel.filter((id) => id !== r.variantId))} /></td>}<td><PosBadge k={r.position.key} />{r.position.rank && <div className="sub">{r.position.rank}. sıra</div>}</td>
           <td><Link href={`/urunler/${r.productId}`}><b>{r.name}</b></Link><div className="sub">{r.code}{r.sku !== r.code ? ` · ${r.sku}` : ''}{r.category ? ` · ${r.category}` : ''}</div></td>
           <td className="nowrap">{pack(r.packQty, r.packUnit)}<div className="sub">{tl(r.ownPrice)}</div></td><td className="r">{r.ownUnitKnown ? tl(r.ownUnitPrice) : <span className="badge b-warn">gramaj yok</span>}</td>
           <td className="r">{tl(r.stats.min)}<div className="sub">{r.stats.minSource ?? ''}</div></td><td className="r">{tl(r.stats.avg)}</td>
           <td className="r" style={{ color: Number(r.position.diffPct) > 0 ? 'var(--bad)' : Number(r.position.diffPct) < 0 ? 'var(--good)' : undefined }}>{pct(r.position.diffPct)}</td>
-          <td className="r">{r.eligibleCount}<span className="sub"> / {r.offerCount}</span>{r.pendingCount > 0 && <div><span className="badge b-warn">{r.pendingCount} onay bekliyor</span></div>}</td></tr>)}
-        {data.rows.length === 0 && <tr><td colSpan={8} className="muted">{t('common.none')}</td></tr>}</tbody></table></div>
+          <td className="r">{r.eligibleCount}<span className="sub"> / {r.offerCount}</span>{r.pendingCount > 0 && <div><span className="badge b-warn">{r.pendingCount} onay bekliyor</span></div>}</td>{can(me, 'catalog:write') && <td className="r"><button className="icon-btn" title="Ürünü düzenle" aria-label={`${r.name} ürününü düzenle`} onClick={() => setEdit({ productId: r.productId, variantId: r.variantId })}>✎</button></td>}</tr>)}
+        {data.rows.length === 0 && <tr><td colSpan={10} className="muted">{t('common.none')}</td></tr>}</tbody></table></div>
       : <div className="pcard">{data.rows.map((r: any) => <Link key={r.variantId} href={`/urunler/${r.productId}`} className="stat" style={{ color: 'inherit', textDecoration: 'none' }}><div className="row" style={{ justifyContent: 'space-between' }}><PosBadge k={r.position.key} /><span className="sub">{r.eligibleCount} rakip</span></div><b style={{ fontSize: 17 }}>{r.name}</b><span>{pack(r.packQty, r.packUnit)} · {r.code}</span>
         <div className="row" style={{ justifyContent: 'space-between' }}><span>Ragyu <b>{tl(r.ownUnitPrice)}</b>/kg</span><span>En düşük <b>{tl(r.stats.min)}</b></span></div></Link>)}</div>}
       <div className="row" style={{ justifyContent: 'space-between', marginTop: 8 }}><span className="sub">Toplam {data.total} kayıt</span><div className="row"><button className="btn sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button><span className="sub">{page} / {pages}</span><button className="btn sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>›</button></div></div>

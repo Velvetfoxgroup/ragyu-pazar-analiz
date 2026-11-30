@@ -5,7 +5,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import Decimal from 'decimal.js';
 import type { Pool } from 'pg';
-import { comparison, toXlsx, tx, UNITS, parsePrice, normalizeUnitToken, listAdapters, ROLE_LABELS, ROLES, POSITION_LABEL } from '@ragyu/core';
+import { comparison, toXlsx, tx, UNITS, parsePrice, normalizeUnitToken, listAdapters, findMismatches, ROLE_LABELS, ROLES, POSITION_LABEL } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom } from './infra';
 import { parseFilters } from './reports.controller';
 
@@ -13,6 +13,56 @@ const unit = z.enum(['g', 'kg', 'ml', 'l', 'adet']);
 const attrs = z.object({ species: z.string().optional(), cut: z.string().optional(), processing: z.string().optional(), bone: z.enum(['kemikli', 'kemiksiz']).optional(), state: z.enum(['taze', 'donuk']).optional() }).partial();
 const variantIn = z.object({ sku: z.string().trim().min(1).max(60), packQty: z.coerce.number().positive(), packUnit: unit, price: z.coerce.number().nonnegative().nullable().optional(), barcode: z.string().max(40).nullable().optional() });
 const productIn = z.object({ code: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(200), category: z.string().max(80).nullable().optional(), subcategory: z.string().max(80).nullable().optional(), brand: z.string().max(80).nullable().optional(), imageUrl: z.string().url().nullable().optional().or(z.literal('')), active: z.boolean().default(true), attrs: attrs.optional(), variants: z.array(variantIn).min(1) });
+
+// ---- Ürün düzenleme paneli (Ürünler listesindeki kalem simgesi) ----
+const emptyToNull = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? null : v);
+const optText = (label: string, max: number) => z.preprocess(emptyToNull, z.string({ error: `${label} metin olmalı.` }).trim().max(max, `${label} en fazla ${max} karakter olabilir.`).nullable().optional());
+const editVariant = z.object({
+  id: z.string({ error: 'Varyant kimliği eksik.' }).uuid('Varyant kimliği geçersiz.'),
+  sku: z.string({ error: 'SKU metin olmalı.' }).trim().min(1, 'SKU boş olamaz.').max(60, 'SKU en fazla 60 karakter olabilir.').optional(),
+  packQty: z.preprocess((v) => (typeof v === 'string' ? Number(v.replace(',', '.')) : v), z.number({ error: 'Paket miktarı sayı olmalı.' }).positive('Paket miktarı sıfırdan büyük olmalı.').max(1_000_000, 'Paket miktarı çok büyük.')
+    .refine((n) => Math.abs(n * 10_000 - Math.round(n * 10_000)) < 1e-6, 'Paket miktarı en fazla 4 ondalık basamak içerebilir.')).optional(),
+  packUnit: z.enum(['g', 'kg', 'ml', 'l', 'adet'], { error: 'Birim g, kg, ml, l veya adet olmalı.' }).optional(),
+  price: z.preprocess((v) => (v === '' ? null : typeof v === 'string' ? Number(v.replace(',', '.')) : v), z.number({ error: 'Fiyat sayı olmalı.' }).nonnegative('Fiyat negatif olamaz.').max(100_000_000, 'Fiyat çok büyük.').nullable()).optional(),
+  barcode: optText('Barkod', 40),
+  active: z.boolean({ error: 'Durum geçersiz.' }).optional(),
+});
+const productEdit = z.object({
+  name: z.string({ error: 'Ürün adı metin olmalı.' }).trim().min(1, 'Ürün adı boş olamaz.').max(200, 'Ürün adı en fazla 200 karakter olabilir.').optional(),
+  category: optText('Kategori', 80), subcategory: optText('Alt kategori', 80), brand: optText('Marka', 80),
+  imageUrl: z.preprocess(emptyToNull, z.string().url('Görsel adresi geçerli bir adres olmalı (https://…).').max(2000, 'Görsel adresi çok uzun.').refine((u) => /^https?:\/\//i.test(u), 'Görsel adresi http veya https ile başlamalı.').nullable().optional()),
+  active: z.boolean({ error: 'Durum geçersiz.' }).optional(),
+  variants: z.array(editVariant).max(50, 'Çok fazla varyant gönderildi.').optional(),
+});
+const bulkEditIn = z.object({
+  variantIds: z.array(z.string().uuid('Seçim geçersiz.')).min(1, 'Önce en az bir ürün seçin.').max(500, 'Tek seferde en fazla 500 kayıt düzenlenebilir.'),
+  dryRun: z.boolean().optional(),
+  changes: z.object({
+    category: optText('Kategori', 80), subcategory: optText('Alt kategori', 80), brand: optText('Marka', 80),
+    active: z.boolean({ error: 'Durum geçersiz.' }).optional(),
+    packQty: editVariant.shape.packQty, packUnit: editVariant.shape.packUnit,
+  }, { error: 'Değişiklik bilgisi eksik.' }),
+});
+function parseTr<S extends z.ZodType>(schema: S, data: unknown): z.output<S> {
+  const r = schema.safeParse(data);
+  if (!r.success) throw httpErr(400, [...new Set(r.error.issues.map((i) => i.message))].join(' '), 'validation');
+  return r.data;
+}
+const toBaseUnit = (un: string) => (un === 'g' || un === 'kg' ? 'kütle' : un === 'ml' || un === 'l' ? 'hacim' : 'adet');
+const num = (x: unknown) => (x === null || x === undefined ? null : new Decimal(x as any).toString());
+
+/** Gramaj/ad/marka değişince eşleşmelerin saklı uyuşmazlık listesini yeniden hesaplar (onay durumuna dokunmaz). */
+export async function refreshLinkMismatches(c: any, orgId: string, variantIds: string[]) {
+  if (!variantIds.length) return;
+  const rows = (await c.query(
+    `SELECT l.id, v.pack_qty, v.pack_unit, p.name, p.brand, p.attrs AS p_attrs, cp.title, cp.brand AS cp_brand, cp.attrs AS cp_attrs
+       FROM product_links l JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id JOIN competitor_products cp ON cp.id=l.competitor_product_id
+      WHERE l.org_id=$1 AND l.variant_id = ANY($2)`, [orgId, variantIds])).rows;
+  for (const r of rows) {
+    const mm = findMismatches({ title: r.name, brand: r.brand, attrs: r.p_attrs, packQty: r.pack_qty, packUnit: r.pack_unit }, { title: r.title, brand: r.cp_brand, attrs: r.cp_attrs, packQty: r.cp_attrs?.pack_qty, packUnit: r.cp_attrs?.pack_unit });
+    await c.query('UPDATE product_links SET mismatches=$2, updated_at=now() WHERE id=$1', [r.id, JSON.stringify(mm)]);
+  }
+}
 
 export async function setOwnPrice(db: any, orgId: string, variantId: string, price: Decimal.Value | null) {
   if (price === null) return;
@@ -119,14 +169,123 @@ export class CatalogController {
     return { id };
   }
 
+  /** Düzenleme panelinin verisi: ürün + tüm varyantları (karşılaştırma hesaplamadan, hafif). */
+  @Perm('catalog:write') @Get('products/:id/edit')
+  async editData(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const p = (await this.db.query('SELECT id, code, name, category, subcategory, brand, image_url, active FROM products WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
+    if (!p) throw httpErr(404, 'Ürün bulunamadı.', 'not_found');
+    const variants = (await this.db.query('SELECT id, sku, pack_qty, pack_unit, price, barcode, active FROM product_variants WHERE product_id=$1 ORDER BY pack_qty, sku', [id])).rows;
+    return { product: p, variants };
+  }
+
+
+  /** Toplu düzenleme: seçili varyantların ürünlerine kategori/marka/durum, seçili varyantlara gramaj uygular. dryRun=true yalnızca etkiyi hesaplar. */
+  @Perm('catalog:write') @Post('products/bulk-edit')
+  async bulkEdit(@CurrentUser() u: AuthUser, @Body() body: unknown) {
+    const b = parseTr(bulkEditIn, body);
+    const ch = b.changes; const has = (k: string) => !!body && typeof (body as any).changes === 'object' && k in (body as any).changes;
+    const prodChange = (['category', 'subcategory', 'brand'] as const).filter(has); const wantActive = ch.active !== undefined;
+    const wantPack = ch.packQty !== undefined || ch.packUnit !== undefined;
+    if (!prodChange.length && !wantActive && !wantPack) throw httpErr(400, 'Uygulanacak bir değişiklik seçilmedi.', 'validation');
+    if ((ch.packQty === undefined) !== (ch.packUnit === undefined)) throw httpErr(400, 'Gramaj için paket miktarı ve birim birlikte seçilmeli.', 'validation');
+    const ids = [...new Set(b.variantIds)];
+    const out = await tx(this.db, async (c) => {
+      const vs = (await c.query(`SELECT v.*, p.name AS p_name FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.org_id=$1 AND v.id = ANY($2) ORDER BY p.name, v.sku FOR UPDATE OF v`, [u.orgId, ids])).rows;
+      if (vs.length !== ids.length) throw httpErr(404, 'Seçilen kayıtların bir kısmı bulunamadı.', 'not_found');
+      const pids = [...new Set(vs.map((v) => v.product_id))];
+      const ps = (await c.query('SELECT * FROM products WHERE org_id=$1 AND id = ANY($2) FOR UPDATE', [u.orgId, pids])).rows;
+      type Diff = Record<string, { from: unknown; to: unknown }>;
+      const pChanges = new Map<string, Diff>();
+      for (const p of ps) {
+        const m: Diff = {};
+        for (const k of prodChange) if ((p[k] ?? null) !== (ch[k] ?? null)) m[k] = { from: p[k] ?? null, to: ch[k] ?? null };
+        if (wantActive && p.active !== ch.active) m.active = { from: p.active, to: ch.active };
+        if (Object.keys(m).length) pChanges.set(p.id, m);
+      }
+      const vChanges = new Map<string, Diff>(); const warnings: string[] = [];
+      if (wantPack) for (const v of vs) {
+        const m: Diff = {};
+        if (!new Decimal(v.pack_qty).eq(ch.packQty!)) m.pack_qty = { from: num(v.pack_qty), to: new Decimal(ch.packQty!).toString() };
+        if (v.pack_unit !== ch.packUnit) m.pack_unit = { from: v.pack_unit, to: ch.packUnit };
+        if (Object.keys(m).length) { vChanges.set(v.id, m); if (toBaseUnit(v.pack_unit) !== toBaseUnit(ch.packUnit!)) warnings.push(`${v.sku}: birim türü değişiyor; farklı türdeki rakip teklifler TL/kg kıyasına girmez.`); }
+      }
+      const vIds = [...vChanges.keys()];
+      const links = vIds.length ? (await c.query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE status='approved')::int AS approved FROM product_links WHERE org_id=$1 AND variant_id = ANY($2) AND status IN ('approved','review','suggested')`, [u.orgId, vIds])).rows[0] : { n: 0, approved: 0 };
+      const changedVariantIds = new Set([...vChanges.keys(), ...vs.filter((v) => pChanges.has(v.product_id)).map((v) => v.id)]);
+      const summary = { selectedVariants: vs.length, products: pids.length, productsChanged: pChanges.size, variantsChanged: vChanges.size, unchanged: vs.length - changedVariantIds.size, affectedLinks: links.n, affectedApprovedLinks: links.approved, warnings,
+        sample: vs.slice(0, 8).map((v) => ({ name: v.p_name, sku: v.sku, packFrom: `${Number(v.pack_qty)} ${v.pack_unit}`, packTo: vChanges.has(v.id) ? `${Number(ch.packQty ?? v.pack_qty)} ${ch.packUnit ?? v.pack_unit}` : null })) };
+      if (b.dryRun) return { ...summary, applied: false as const };
+      for (const [pid, m] of pChanges) {
+        const cols = Object.keys(m);
+        await c.query(`UPDATE products SET ${cols.map((col, i) => `${col}=$${i + 3}`).join(', ')}, updated_at=now() WHERE id=$1 AND org_id=$2`, [pid, u.orgId, ...cols.map((col) => m[col].to)]);
+      }
+      for (const [vid, m] of vChanges) {
+        const cols = Object.keys(m);
+        await c.query(`UPDATE product_variants SET ${cols.map((col, i) => `${col}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`, [vid, ...cols.map((col) => m[col].to)]);
+      }
+      await refreshLinkMismatches(c, u.orgId, vIds);
+      return { ...summary, applied: true as const, pChanges, vChanges };
+    });
+    if (!out.applied) return out;
+    const { pChanges, vChanges, ...res } = out;
+    // Her ürün ve varyant için ayrı denetim kaydı.
+    for (const [pid, m] of pChanges) await auditFrom(this.db, u, 'product.updated', 'product', pid, { bulk: true, changes: m });
+    for (const [vid, m] of vChanges) await auditFrom(this.db, u, 'variant.updated', 'variant', vid, { bulk: true, changes: m });
+    return res;
+  }
+
+  /** Ürün (ve isteğe bağlı varyantları) tek işlemde günceller. Gönderilmeyen alan değişmez; boş kategori/marka/barkod/görsel alanı temizler. */
   @Perm('catalog:write') @Patch('products/:id')
   async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    const b = parse(productIn.omit({ variants: true }).partial(), body);
-    const r = await this.db.query(`UPDATE products SET name=COALESCE($3,name), category=COALESCE($4,category), subcategory=COALESCE($5,subcategory), brand=COALESCE($6,brand), image_url=COALESCE($7,image_url), active=COALESCE($8,active), attrs=COALESCE($9::jsonb,attrs), updated_at=now()
-      WHERE id=$1 AND org_id=$2 RETURNING id`, [id, u.orgId, b.name ?? null, b.category ?? null, b.subcategory ?? null, b.brand ?? null, b.imageUrl || null, b.active ?? null, b.attrs ? JSON.stringify(b.attrs) : null]);
-    if (!r.rowCount) throw httpErr(404, 'Ürün bulunamadı.', 'not_found');
-    await auditFrom(this.db, u, 'product.updated', 'product', id, b);
-    return { ok: true };
+    const b = parseTr(productEdit, body);
+    const has = (k: string) => !!body && typeof body === 'object' && k in (body as any);
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    const warnings: string[] = [];
+    await tx(this.db, async (c) => {
+      const cur = (await c.query('SELECT * FROM products WHERE id=$1 AND org_id=$2 FOR UPDATE', [id, u.orgId])).rows[0];
+      if (!cur) throw httpErr(404, 'Ürün bulunamadı.', 'not_found');
+      const next: Record<string, any> = {};
+      if (b.name !== undefined) next.name = b.name;
+      for (const [k, col] of [['category', 'category'], ['subcategory', 'subcategory'], ['brand', 'brand'], ['imageUrl', 'image_url']] as const) if (has(k)) next[col] = (b as any)[k] ?? null;
+      if (b.active !== undefined) next.active = b.active;
+      const cols = Object.keys(next).filter((col) => (cur[col] ?? null) !== next[col]);
+      for (const col of cols) changes[`urun.${col}`] = { from: cur[col] ?? null, to: next[col] };
+      if (cols.length) await c.query(`UPDATE products SET ${cols.map((col, i) => `${col}=$${i + 3}`).join(', ')}, updated_at=now() WHERE id=$1 AND org_id=$2`, [id, u.orgId, ...cols.map((col) => next[col])]);
+
+      const touched: string[] = [];
+      const vs = (await c.query('SELECT * FROM product_variants WHERE product_id=$1 AND org_id=$2 FOR UPDATE', [id, u.orgId])).rows;
+      for (const vin of b.variants ?? []) {
+        const v = vs.find((x) => x.id === vin.id);
+        if (!v) throw httpErr(404, 'Varyant bu ürüne ait değil veya bulunamadı.', 'not_found');
+        if (vin.sku !== undefined && vin.sku.toLowerCase() !== String(v.sku).toLowerCase()) {
+          const dup = await c.query('SELECT 1 FROM product_variants WHERE org_id=$1 AND lower(sku)=lower($2) AND id<>$3', [u.orgId, vin.sku, v.id]);
+          if (dup.rowCount) throw httpErr(409, `"${vin.sku}" SKU’su başka bir varyantta kullanılıyor.`, 'duplicate');
+        }
+        const nv: Record<string, any> = {};
+        if (vin.sku !== undefined) nv.sku = vin.sku;
+        if (vin.packQty !== undefined) nv.pack_qty = new Decimal(vin.packQty).toString();
+        if (vin.packUnit !== undefined) nv.pack_unit = vin.packUnit;
+        if (has('variants') && (body as any).variants.find((x: any) => x?.id === vin.id && 'barcode' in x)) nv.barcode = vin.barcode ?? null;
+        if (vin.active !== undefined) nv.active = vin.active;
+        const label = `varyant.${v.sku}`;
+        const cc = Object.keys(nv).filter((col) => (col === 'pack_qty' ? !new Decimal(v.pack_qty).eq(nv[col]) : (v[col] ?? null) !== nv[col]));
+        if (cc.length) {
+          for (const col of cc) changes[`${label}.${col}`] = { from: col === 'pack_qty' ? num(v.pack_qty) : v[col] ?? null, to: nv[col] };
+          await c.query(`UPDATE product_variants SET ${cc.map((col, i) => `${col}=$${i + 2}`).join(', ')}, updated_at=now() WHERE id=$1`, [v.id, ...cc.map((col) => nv[col])]);
+          if (cc.includes('pack_qty') || cc.includes('pack_unit')) {
+            touched.push(v.id);
+            if (toBaseUnit(v.pack_unit) !== toBaseUnit(nv.pack_unit ?? v.pack_unit)) warnings.push(`${nv.sku ?? v.sku}: birim türü değişti; farklı türdeki (ör. adet ↔ kg) rakip teklifler TL/kg kıyasına girmez.`);
+          }
+        }
+        if (vin.price !== undefined && vin.price !== null && (v.price === null || !new Decimal(v.price).eq(vin.price))) {
+          await setOwnPrice(c, u.orgId, v.id, vin.price);
+          changes[`${label}.price`] = { from: num(v.price), to: num(vin.price) };
+        }
+      }
+      if (touched.length || changes['urun.name'] || changes['urun.brand']) await refreshLinkMismatches(c, u.orgId, touched.length && !changes['urun.name'] && !changes['urun.brand'] ? touched : vs.map((x) => x.id));
+    });
+    if (Object.keys(changes).length) await auditFrom(this.db, u, 'product.updated', 'product', id, { changes });
+    return { ok: true, changed: Object.keys(changes), warnings };
   }
 
   @Perm('catalog:write') @Post('products/:id/variants')
