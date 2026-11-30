@@ -1,3 +1,10 @@
+# Genel seçenekler (dosyanın en başında olmalı).
+# default_sni: IP adresiyle girişte tarayıcı SNI göndermez; Caddy bu ada ait sertifikayı sunar.
+# APP_DOMAIN bir IP ise (örn. 192.168.1.153, TLS_MODE="tls internal") bu satır olmadan TLS el sıkışması "internal error" ile düşer.
+{
+	default_sni {$APP_DOMAIN}
+}
+
 # HTTPS: APP_DOMAIN genel bir alan adıysa Let's Encrypt sertifikasını Caddy otomatik alır.
 # Şirket içi alan adı için .env içinde TLS_MODE="tls internal" (Caddy iç CA) veya kendi sertifikanız için aşağıdaki satırı değiştirin.
 {$APP_DOMAIN} {

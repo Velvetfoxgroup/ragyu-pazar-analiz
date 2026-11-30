@@ -23,6 +23,7 @@ Veritabanı geçişleri API açılırken otomatik uygulanır (`migrations/`). Ya
 ## 4. HTTPS ve erişim sınırlama
 - Genel alan adı: Caddy, Let's Encrypt sertifikasını otomatik alır/yeniler (80 ve 443 internetten erişilebilir olmalı).
 - Şirket içi alan adı: `.env` → `TLS_MODE=tls internal` (Caddy'nin iç CA'sı; kök sertifikayı çalışan bilgisayarlarına güvenilir olarak ekleyin) veya `deploy/Caddyfile` içinde kendi sertifikanızı `tls /yol/cert.pem /yol/key.pem` ile tanımlayın.
+- Yalnızca IP ile kurulum: `APP_DOMAIN=<sunucu IP>` ve `TLS_MODE=tls internal`; tarayıcıda uyarı bir kez geçilir. Tarayıcı IP ile girişte SNI göndermediğinden `deploy/Caddyfile` başındaki `default_sni {$APP_DOMAIN}` ayarı gereklidir (yoksa `curl -kv https://IP` → `tlsv1 alert internal error`).
 - Erişimi yalnızca şirket ağı/VPN ile sınırlamak için `.env` → `ALLOWED_CIDRS="10.0.0.0/8 192.168.0.0/16"` (VPN çıkış adresleri dahil). Yetki verilmiş dış kullanıcılar için kendi sabit IP'lerini listeye ekleyin. Varsayılan herkese açıktır; **canlıda daraltın**. Ek katman olarak sunucu güvenlik duvarında da aynı kısıtı uygulayın.
 - `COOKIE_SECURE=true` ve `TRUST_PROXY=true` canlıda açıktır.
 
