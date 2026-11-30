@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import http from 'node:http';
-import { unitPrice, multiplier, toBase, parsePrice, parseQtyFromText, formatTRY, findMismatches, classifyPosition, validateUrlSyntax, isPrivateIp, safeFetch, can, hashPassword, verifyPassword, passwordProblem, genericHtmlAdapter, ornekMarketAdapter, Decimal } from '@ragyu/core';
+import { unitPrice, multiplier, toBase, parsePrice, parseQtyFromText, formatTRY, findMismatches, classifyPosition, validateUrlSyntax, isPrivateIp, safeFetch, can, hashPassword, verifyPassword, passwordProblem, analyzePack, genericHtmlAdapter, ornekMarketAdapter, Decimal } from '@ragyu/core';
 
 describe('birim ve gramaj hesabı', () => {
   it('400 g / 320 TL = 800 TL/kg', () => { expect(unitPrice('320', '400', 'g')!.value.toString()).toBe('800'); });
@@ -91,4 +91,10 @@ describe('adaptörler', () => {
     const r = genericHtmlAdapter.extract('<h1>Kuzu Pirzola</h1><b class="p">1.250,50 ₺</b><i class="q">500 gr</i>', { selectors: { price: '.p', qty: '.q', title: 'h1' } });
     expect(r.salePrice).toBe('1250.5'); expect(r.packQty).toBe('500');
   });
+});
+
+describe('gramaj önerisi ve şüpheli gramaj', () => {
+  it('addaki gramaj kayıtlıdan farklıysa öneri çıkar', () => { expect(analyzePack('Dana Kıyma 500 g', 1, 'kg')).toEqual({ suggestion: { qty: '500', unit: 'g' }, issue: 'name_mismatch' }); });
+  it('aynı miktar farklı yazımda sorun değildir (0,5 kg = 500 g)', () => { expect(analyzePack('Kuşbaşı 0,5 kg', 500, 'g')).toEqual({ suggestion: null, issue: null }); });
+  it('adda gramaj yok + 1 kg = doğrulanmamış; 750 g ise sorun yok', () => { expect(analyzePack('Dana Antrikot', 1, 'kg')).toEqual({ suggestion: null, issue: 'default_1kg' }); expect(analyzePack('Dana Antrikot', 750, 'g').issue).toBeNull(); });
 });
