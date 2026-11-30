@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
 import request from 'supertest';
 import ExcelJS from 'exceljs';
-import { getPool, closePool, migrate, runCheck, claimDue, refreshStaleAlerts, comparison, periodChange, worklist } from '@ragyu/core';
+import { can, getPool, closePool, migrate, runCheck, claimDue, refreshStaleAlerts, comparison, periodChange, worklist } from '@ragyu/core';
 import { createApp } from '../apps/api/src/bootstrap';
 
 const H = { 'X-Requested-With': 'ragyu' };
@@ -433,7 +433,15 @@ describe('Kaynak kontrol aralığı düzenleme', () => {
     const sid = (await db.query(`INSERT INTO sources(org_id,name,domain,check_interval_minutes) VALUES ($1,'Aralık Test','aralik-test.example',360) RETURNING id`, [org])).rows[0].id;
     const cp = (await db.query(`INSERT INTO competitor_products(org_id,source_id,title,url) VALUES ($1,$2,'x','https://aralik-test.example/a') RETURNING id`, [org, sid])).rows[0].id;
     const tid = (await db.query(`INSERT INTO tracked_urls(org_id,source_id,competitor_product_id,url,origin,active,last_success_at,next_check_at) VALUES ($1,$2,$3,'https://aralik-test.example/a','manual',true, now() - interval '10 minutes', now() + interval '350 minutes') RETURNING id`, [org, sid, cp])).rows[0].id;
-    expect((await patch(editor, `/api/sources/${sid}`, { checkIntervalMinutes: 60 })).status).toBe(403);
+    const viewer2 = (await login('izleyici1', 'Yeni-Parola-izleyici19')).a;
+    for (const [ad, who] of [[editor, 'editor'], [approver, 'approver'], [viewer2, 'viewer']] as const) {
+      const r = await patch(ad, `/api/sources/${sid}`, { checkIntervalMinutes: 60 });
+      expect(r.status, who).toBe(403); expect(r.body.message, who).toMatch(/yalnızca Sistem yöneticisi/);
+    }
+    for (const ad of [editor, approver, viewer2]) expect((await patch(ad, `/api/sources/${sid}`, { name: 'Yetkisiz' })).status).toBe(403);
+    expect((await db.query(`SELECT check_interval_minutes FROM sources WHERE id=$1`, [sid])).rows[0].check_interval_minutes).toBe(360);
+    for (const [ad, who] of [[editor, 'editor'], [approver, 'approver'], [viewer, 'viewer']] as const) expect(can(({ editor: 'editor', approver: 'approver', viewer: 'viewer' } as const)[who], 'source:interval'), who).toBe(false);
+    expect(can('admin', 'source:interval')).toBe(true);
     const bad = await patch(admin, `/api/sources/${sid}`, { checkIntervalMinutes: 3 });
     expect(bad.status).toBe(400); expect(bad.body.message).toMatch(/en az 5 dakika/);
     expect((await patch(admin, `/api/sources/${sid}`, { checkIntervalMinutes: 20000 })).body.message).toMatch(/en fazla/);
