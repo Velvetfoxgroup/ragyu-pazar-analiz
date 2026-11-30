@@ -39,6 +39,7 @@ export class CompetitorsController {
   @Perm('source:manage') @Post('sources')
   async createSource(@CurrentUser() u: AuthUser, @Body() body: unknown) {
     const b = parse(z.object({ name: z.string().min(2).max(80), domain: z.string().min(3).max(120), adapterKey: z.string().default('generic-html'), config: z.record(z.string(), z.any()).default({}), checkIntervalMinutes: z.number().int().min(5).max(10080).default(360), staleAfterHours: z.number().int().min(1).max(720).default(48), minIntervalMs: z.number().int().min(500).max(60000).default(2000) }), body);
+    if (b.checkIntervalMinutes !== 360 && !can(u.role, 'source:interval')) throw httpErr(403, 'Tarama (kontrol) aralığını yalnızca Sistem yöneticisi değiştirebilir.', 'forbidden');
     const domain = b.domain.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
     const r = await this.db.query(`INSERT INTO sources(org_id,name,domain,adapter_key,config,check_interval_minutes,stale_after_hours,min_interval_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
       ON CONFLICT (org_id, lower(domain)) DO NOTHING RETURNING id`, [u.orgId, b.name, domain, b.adapterKey, JSON.stringify(b.config), b.checkIntervalMinutes, b.staleAfterHours, b.minIntervalMs]);
@@ -47,8 +48,12 @@ export class CompetitorsController {
     return { id: r.rows[0].id };
   }
 
-  @Perm('source:manage') @Patch('sources/:id')
+  @Perm('read') @Patch('sources/:id')
   async updateSource(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    // Alan bazlı yetki: kontrol aralığı yalnızca 'source:interval' (Sistem yöneticisi); diğer alanlar 'source:manage'.
+    const rawInterval = body && typeof body === 'object' ? (body as any).checkIntervalMinutes : undefined;
+    if (rawInterval !== undefined && !can(u.role, 'source:interval')) throw httpErr(403, 'Tarama (kontrol) aralığını yalnızca Sistem yöneticisi değiştirebilir.', 'forbidden');
+    if (!can(u.role, 'source:manage')) throw httpErr(403, 'Bu işlem için yetkiniz yok.', 'forbidden');
     const interval = z.number({ error: 'Kontrol aralığı sayı olmalıdır.' }).int('Kontrol aralığı tam sayı (dakika) olmalıdır.').min(5, 'Kontrol aralığı en az 5 dakika olabilir.').max(10080, 'Kontrol aralığı en fazla 10080 dakika (7 gün) olabilir.');
     const b = parse(z.object({ name: z.string().optional(), adapterKey: z.string().optional(), config: z.record(z.string(), z.any()).optional(), active: z.boolean().optional(), checkIntervalMinutes: interval.optional(), staleAfterHours: z.number().int().min(1).optional(), minIntervalMs: z.number().int().min(500).optional() }), body);
     const old = (await this.db.query(`SELECT check_interval_minutes FROM sources WHERE id=$1 AND org_id=$2`, [id, u.orgId])).rows[0];
