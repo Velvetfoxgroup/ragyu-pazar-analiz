@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
 import request from 'supertest';
 import ExcelJS from 'exceljs';
-import { getPool, closePool, migrate, runCheck, claimDue, refreshStaleAlerts, comparison, periodChange, worklist } from '@ragyu/core';
+import { getPool, closePool, migrate, runCheck, claimDue, refreshStaleAlerts, comparison, periodChange, worklist, priceChanges } from '@ragyu/core';
 import { createApp } from '../apps/api/src/bootstrap';
 
 const H = { 'X-Requested-With': 'ragyu' };
@@ -446,5 +446,65 @@ describe('Kaynak kontrol aralığı düzenleme', () => {
     const au = (await admin.get('/api/audit').query({ action: 'source.updated' })).body.find((a: any) => a.entity_id === sid);
     expect(au.details).toMatchObject({ checkIntervalFrom: 360, checkIntervalTo: 30 });
     expect((await admin.get('/api/sources')).body.sources.find((s: any) => s.id === sid).check_interval_minutes).toBe(30);
+  });
+});
+
+describe('Fiyat değişikliği tespit edilen siteler (tarama bazlı)', () => {
+  it('yalnızca güvenilir gözlemler arasındaki TL/kg farkı değişiklik sayılır; hata, inceleme ve gramajsız gözlem sahte değişiklik üretmez; eski kartlar yerinde kalır', async () => {
+    const db = getPool();
+    const p = (await post(editor, '/api/products', { code: 'PC-1', name: 'Değişim Test Biftek', variants: [{ sku: 'PC-1-K', packQty: 1, packUnit: 'kg', price: 1000 }] })).body.id;
+    const v = (await editor.get(`/api/products/${p}`)).body.variants[0].variant.id;
+    pages.set('/pc1', { html: page('100.00', 'Değişim Test Biftek 1 kg') });
+    const r = await post(admin, `/api/variants/${v}/urls`, { url: `${base}/pc1`, title: 'Değişim Test Biftek 1 kg' }); const tid: string = r.body.trackedUrlId;
+    const check = async () => (await post(admin, `/api/urls/${tid}/check-now`)).body;
+    const mine = async (hours?: number) => { const rs = await admin.get('/api/price-changes').query(hours ? { hours } : {}); const b = rs.body;  return { b, c: b.sources.flatMap((s: any) => s.changes).filter((c: any) => c.trackedUrlId === tid) }; };
+
+    expect((await check()).status).toBe('ok');                       // ilk gözlem: karşılaştıracak önceki yok
+    expect((await mine()).c).toHaveLength(0);
+    pages.set('/pc1', { html: page('110.00', 'Değişim Test Biftek 1 kg') }); expect((await check()).status).toBe('ok');
+    let m = await mine(); expect(m.c).toHaveLength(1);
+    expect(m.c[0]).toMatchObject({ oldUnitPrice: '100', newUnitPrice: '110', direction: 'up', changePct: '10', per: 'kg' });
+    await check();                                                    // aynı fiyat: değişiklik yok
+    expect((await mine()).c).toHaveLength(1);
+    pages.set('/pc1', { html: page('99.00', 'Değişim Test Biftek 1 kg') }); await check();
+    m = await mine(); expect(m.c).toHaveLength(2); expect(m.c[0]).toMatchObject({ oldUnitPrice: '110', newUnitPrice: '99', direction: 'down' });
+
+    // başarısız tarama: gözlem yok, değişiklik yok
+    pages.set('/pc1', { html: '<h1>Bakımdayız</h1>' }); expect((await check()).status).toBe('error');
+    expect((await mine()).c).toHaveLength(2);
+    // gramajı belirsiz gözlem (review, unit_price yok) değişiklik üretmez
+    pages.set('/pc1', { html: page('50.00', 'Değişim Test Biftek') }); await db.query(`UPDATE competitor_products SET attrs = attrs - 'pack_qty' - 'pack_unit' WHERE id=(SELECT competitor_product_id FROM tracked_urls WHERE id=$1)`, [tid]);
+    await check(); expect((await mine()).c).toHaveLength(2);
+    // büyük sıçrama incelemeye düşer: değişiklik sayılmaz ama "inceleme bekleyen" olarak görünür; kabul edilince değişikliğe döner
+    pages.set('/pc1', { html: page('500.00', 'Değişim Test Biftek 1 kg') }); const j = await check(); expect(j.reasons.map((x: any) => x.code)).toContain('price_jump');
+    m = await mine(); expect(m.c).toHaveLength(2);
+    const srcName = (await db.query(`SELECT s.name FROM tracked_urls t JOIN sources s ON s.id=t.source_id WHERE t.id=$1`, [tid])).rows[0].name;
+    const row = m.b.sources.find((s: any) => s.name === srcName); expect(row.pendingReview).toBeGreaterThan(0);
+    const alert = (await admin.get('/api/alerts')).body.find((a: any) => a.type === 'price_jump' && a.message.includes('500'));
+    expect((await post(admin, `/api/alerts/${alert.id}/resolve`, { acceptObservation: true })).status).toBe(201);
+    m = await mine(); expect(m.c).toHaveLength(3); expect(m.c[0]).toMatchObject({ newUnitPrice: '500', direction: 'up' });
+
+    // kaynak özeti, tarama geçmişi, pencere seçimi
+    const s = m.b.sources.find((x: any) => x.name === srcName);
+    expect(s.up).toBeGreaterThanOrEqual(2); expect(s.down).toBeGreaterThanOrEqual(1); expect(s.failed).toBeGreaterThanOrEqual(1); expect(s.lastScanAt).toBeTruthy();
+    expect(m.b.scans.some((x: any) => x.sourceName === srcName && x.changed >= 3)).toBe(true);
+    expect(m.b.window.hours).toBe(168);
+    await db.query(`UPDATE price_observations SET observed_at = now() - interval '3 days' WHERE tracked_url_id=$1 AND unit_price IN (100, 110)`, [tid]);
+    expect((await mine(24)).c.length).toBeLessThan(3);
+    expect((await mine(999)).b.window.hours).toBe(168);              // geçersiz pencere varsayılana düşer
+
+    // mevcut kartlar bozulmadı
+    const d = (await admin.get('/api/dashboard')).body; expect(Array.isArray(d.priceMovers)).toBe(true);
+    expect(Array.isArray((await admin.get('/api/worklist')).body.bigChanges)).toBe(true);
+    expect((await agent().get('/api/price-changes')).status).toBe(401);
+  });
+
+  it('gramaj düzeltmesinden doğan birim fiyat farkı (paket fiyatı aynı) fiyat değişikliği sayılmaz', async () => {
+    const db = getPool(); const orgId = (await db.query('SELECT org_id FROM users LIMIT 1')).rows[0].org_id;
+    const u = (await db.query(`SELECT t.id, t.source_id, t.competitor_product_id FROM tracked_urls t LIMIT 1`)).rows[0];
+    const ins = (mins: number, qty: number, up: number) => db.query(`INSERT INTO price_observations(org_id,tracked_url_id,competitor_product_id,url,observed_at,sale_price,pack_qty,pack_unit,base_qty,base_unit,unit_price,in_stock,quality) VALUES ($1,$2,$3,'x', now() - ($4 || ' minutes')::interval,100,$5,'g',$5,'g',$6,true,'ok')`, [orgId, u.id, u.competitor_product_id, String(mins), qty, up]);
+    const before = (await priceChanges(db, orgId, { windowHours: 24 })).totals.changed;
+    await ins(20, 500, 200); await ins(10, 250, 400);
+    expect((await priceChanges(db, orgId, { windowHours: 24 })).totals.changed).toBe(before);
   });
 });
