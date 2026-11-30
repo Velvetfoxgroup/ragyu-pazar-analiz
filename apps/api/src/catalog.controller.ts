@@ -5,7 +5,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import Decimal from 'decimal.js';
 import type { Pool } from 'pg';
-import { comparison, toXlsx, tx, UNITS, parsePrice, normalizeUnitToken, listAdapters, findMismatches, ROLE_LABELS, ROLES, POSITION_LABEL } from '@ragyu/core';
+import { comparison, toXlsx, tx, UNITS, parsePrice, normalizeUnitToken, listAdapters, findMismatches, analyzePack, PACK_ISSUE_LABEL, ROLE_LABELS, ROLES, POSITION_LABEL } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom } from './infra';
 import { parseFilters } from './reports.controller';
 
@@ -115,7 +115,8 @@ export class CatalogController {
   @Get('products')
   async list(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
     const rep = await comparison(this.db, u.orgId, parseFilters(q));
-    let rows = rep.rows;
+    let rows = rep.rows.map((r) => ({ ...r, packAnalysis: analyzePack(r.name, r.packQty, r.packUnit) }));
+    if (q.packIssue === '1') rows = rows.filter((r) => r.packAnalysis.issue);
     if (q.position) { const set = new Set(q.position.split(',')); rows = rows.filter((r) => set.has(r.position.key)); }
     if (q.unmatched === '1') rows = rows.filter((r) => !r.offers.some((o) => o.linkStatus === 'approved'));
     const sort = q.sort ?? 'name'; const dir = q.dir === 'desc' ? -1 : 1;
@@ -123,7 +124,8 @@ export class CatalogController {
     rows = [...rows].sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; });
     const page = Math.max(1, Number(q.page ?? 1)); const size = Math.min(200, Math.max(1, Number(q.pageSize ?? 25)));
     return { meta: rep.meta, total: rows.length, page, pageSize: size,
-      rows: rows.slice((page - 1) * size, page * size).map((r) => ({ ...r, offers: undefined, offerCount: r.offers.length, eligibleCount: r.stats.count, pendingCount: r.offers.filter((o) => o.linkStatus !== 'approved').length })) };
+      packIssueCount: rows.filter((r) => r.packAnalysis.issue).length,
+      rows: rows.slice((page - 1) * size, page * size).map((r) => ({ ...r, packIssue: r.packAnalysis.issue, packIssueLabel: r.packAnalysis.issue ? PACK_ISSUE_LABEL[r.packAnalysis.issue] : null, packSuggestion: r.packAnalysis.suggestion, offers: undefined, offerCount: r.offers.length, eligibleCount: r.stats.count, pendingCount: r.offers.filter((o) => o.linkStatus !== 'approved').length })) };
   }
 
   @Get('products/:id')
@@ -175,7 +177,7 @@ export class CatalogController {
     const p = (await this.db.query('SELECT id, code, name, category, subcategory, brand, image_url, active FROM products WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
     if (!p) throw httpErr(404, 'Ürün bulunamadı.', 'not_found');
     const variants = (await this.db.query('SELECT id, sku, pack_qty, pack_unit, price, barcode, active FROM product_variants WHERE product_id=$1 ORDER BY pack_qty, sku', [id])).rows;
-    return { product: p, variants };
+    return { product: p, variants: variants.map((v) => ({ ...v, pack: analyzePack(p.name, v.pack_qty, v.pack_unit) })) };
   }
 
 
@@ -232,6 +234,73 @@ export class CatalogController {
     for (const [pid, m] of pChanges) await auditFrom(this.db, u, 'product.updated', 'product', pid, { bulk: true, changes: m });
     for (const [vid, m] of vChanges) await auditFrom(this.db, u, 'variant.updated', 'variant', vid, { bulk: true, changes: m });
     return res;
+  }
+
+
+  /** Ürün ve paketlerinin düzenleme geçmişi (denetim kaydından). */
+  @Perm('catalog:write') @Get('products/:id/history')
+  async history(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const p = (await this.db.query('SELECT 1 FROM products WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
+    if (!p) throw httpErr(404, 'Ürün bulunamadı.', 'not_found');
+    const vids = (await this.db.query('SELECT id FROM product_variants WHERE product_id=$1', [id])).rows.map((r) => r.id);
+    const rows = (await this.db.query(
+      `SELECT id, actor_name, action, entity_type, entity_id, details, at FROM audit_log WHERE org_id=$1 AND ((entity_type='product' AND entity_id=$2) OR (entity_type='variant' AND entity_id = ANY($3))) AND action IN ('product.created','product.updated','variant.created','variant.updated') ORDER BY at DESC, id DESC LIMIT 200`,
+      [u.orgId, id, vids])).rows;
+    const skus = new Map((await this.db.query('SELECT id, sku FROM product_variants WHERE product_id=$1', [id])).rows.map((r) => [r.id, r.sku]));
+    return { rows: rows.map((r) => ({ id: r.id, at: r.at, actor: r.actor_name, action: r.action, bulk: !!r.details?.bulk, import: !!r.details?.import, target: r.entity_type === 'variant' ? `Paket ${skus.get(r.entity_id) ?? ''}`.trim() : 'Ürün', changes: r.details?.changes ?? null })) };
+  }
+
+  /**
+   * Excel/CSV ile toplu gramaj güncelleme. Varsayılan olarak yalnızca ÖNİZLEME döner; `apply=1` ile aynı dosya yüklenince uygulanır.
+   * Sütunlar: sku (veya barkod), paket_miktari (gramaj), birim.
+   */
+  @Perm('catalog:write') @Post('catalog/pack-import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  async packImport(@CurrentUser() u: AuthUser, @UploadedFile() file: any, @Query('apply') apply?: string) {
+    if (!file) throw httpErr(400, 'Dosya yüklenmedi.', 'no_file');
+    let rows: Record<string, any>[];
+    try { rows = await readRows(file); } catch (e: any) { throw httpErr(400, `Dosya okunamadı: ${e.message}`, 'bad_file'); }
+    if (!rows.length) throw httpErr(400, 'Dosyada veri satırı yok. Sütunlar: sku, paket_miktari, birim.', 'empty');
+    if (rows.length > 2000) throw httpErr(400, 'Tek dosyada en fazla 2000 satır yüklenebilir.', 'too_many');
+    if (!rows.some((r) => r.paket_miktari !== undefined) ) throw httpErr(400, 'Dosyada gramaj sütunu bulunamadı (paket_miktari veya gramaj).', 'no_column');
+    const doApply = apply === '1';
+    type Out = { row: number; sku: string; name?: string; from?: string; to?: string; status: 'degisecek' | 'ayni' | 'hata'; message?: string };
+    const out: Out[] = []; const plan: { id: string; sku: string; qty: Decimal; unit: string; from: any }[] = []; const seen = new Set<string>();
+    const result = await tx(this.db, async (c) => {
+      for (const r of rows) {
+        const key = String(r.sku ?? '').trim(); const bc = String(r.barkod ?? '').trim();
+        const o: Out = { row: r.__row, sku: key || bc, status: 'hata' };
+        try {
+          if (!key && !bc) throw new Error('SKU veya barkod boş.');
+          const v = (await c.query(`SELECT v.*, p.name FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.org_id=$1 AND (($2<>'' AND lower(v.sku)=lower($2)) OR ($2='' AND $3<>'' AND v.barcode=$3)) LIMIT 2`, [u.orgId, key, bc])).rows;
+          if (!v.length) throw new Error('Bu SKU/barkod katalogda bulunamadı.');
+          if (seen.has(v[0].id)) throw new Error('Bu paket dosyada birden fazla satırda var.');
+          seen.add(v[0].id); o.name = v[0].name; o.sku = v[0].sku;
+          const rawQ = String(r.paket_miktari ?? '').trim(); if (!rawQ) throw new Error('Paket miktarı boş.');
+          if (/-/.test(rawQ)) throw new Error(`Paket miktarı geçersiz: "${rawQ}"`);
+          const q = parsePrice(typeof r.paket_miktari === 'number' ? r.paket_miktari : rawQ, { dotDecimal: true });
+          if (!q || q.lte(0)) throw new Error(`Paket miktarı geçersiz: "${rawQ}"`);
+          if (q.mul(10000).minus(q.mul(10000).round()).abs().gt(1e-6) || q.gt(1_000_000)) throw new Error(`Paket miktarı kabul edilemez: "${rawQ}"`);
+          const un = String(r.birim ?? '').trim() ? normalizeUnitToken(String(r.birim)) : null;
+          if (!un) throw new Error('Birim boş veya tanınmıyor (g, kg, ml, l, adet).');
+          o.from = `${Number(v[0].pack_qty)} ${v[0].pack_unit}`; o.to = `${q.toNumber()} ${un}`;
+          if (new Decimal(v[0].pack_qty).eq(q) && v[0].pack_unit === un) { o.status = 'ayni'; }
+          else { o.status = 'degisecek'; plan.push({ id: v[0].id, sku: v[0].sku, qty: q, unit: un, from: v[0] }); }
+        } catch (e: any) { o.status = 'hata'; o.message = e.message; }
+        out.push(o);
+      }
+      const counts = { total: rows.length, willChange: plan.length, same: out.filter((x) => x.status === 'ayni').length, errors: out.filter((x) => x.status === 'hata').length };
+      let links = 0;
+      if (plan.length) links = (await c.query(`SELECT count(*)::int AS n FROM product_links WHERE org_id=$1 AND variant_id = ANY($2) AND status IN ('approved','review','suggested')`, [u.orgId, plan.map((x) => x.id)])).rows[0].n;
+      if (doApply) {
+        if (counts.errors) throw httpErr(400, `${counts.errors} satırda hata var; hataları düzeltip dosyayı yeniden yükleyin. Hiçbir değişiklik uygulanmadı.`, 'has_errors');
+        for (const x of plan) await c.query('UPDATE product_variants SET pack_qty=$2, pack_unit=$3, updated_at=now() WHERE id=$1', [x.id, x.qty.toString(), x.unit]);
+        await refreshLinkMismatches(c, u.orgId, plan.map((x) => x.id));
+      }
+      return { ...counts, affectedLinks: links };
+    });
+    if (doApply) for (const x of plan) await auditFrom(this.db, u, 'variant.updated', 'variant', x.id, { import: true, file: file.originalname, changes: { pack_qty: { from: num(x.from.pack_qty), to: x.qty.toString() }, pack_unit: { from: x.from.pack_unit, to: x.unit } } });
+    return { applied: doApply, ...result, rows: out.slice(0, 500), truncated: out.length > 500 };
   }
 
   /** Ürün (ve isteğe bağlı varyantları) tek işlemde günceller. Gönderilmeyen alan değişmez; boş kategori/marka/barkod/görsel alanı temizler. */

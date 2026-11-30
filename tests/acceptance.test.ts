@@ -587,4 +587,41 @@ describe('Ürün düzenleme paneli (kalem simgesi)', () => {
     const audit = JSON.stringify((await admin.get('/api/audit').query({ action: 'variant.updated' })).body); expect(audit).toContain(ids[0]); expect(audit).toContain(ids[1]);
     expect((await post(editor, '/api/products/bulk-edit', { variantIds: ['00000000-0000-0000-0000-000000000000'], changes: { active: false } })).status).toBe(404);
   });
+
+  it('gramaj önerisi yalnızca öneridir: panel verisi öneri verir ama hiçbir şey otomatik yazılmaz; şüpheli gramaj filtresi çalışır', async () => {
+    const r = await post(editor, '/api/products', { code: 'SUS-1', name: 'Dana Kıyma 500 g', variants: [{ sku: 'SUS-1-1', packQty: 1, packUnit: 'kg', price: 300 }] });
+    const d = (await editor.get(`/api/products/${r.body.id}/edit`)).body;
+    expect(d.variants[0].pack).toEqual({ suggestion: { qty: '500', unit: 'g' }, issue: 'name_mismatch' });
+    expect(Number(d.variants[0].pack_qty)).toBe(1); expect(d.variants[0].pack_unit).toBe('kg');
+    const l = (await editor.get('/api/products').query({ q: 'SUS-1', packIssue: '1' })).body;
+    expect(l.rows).toHaveLength(1); expect(l.rows[0]).toMatchObject({ packIssue: 'name_mismatch', packSuggestion: { qty: '500', unit: 'g' } });
+    expect((await editor.get('/api/products').query({ q: 'SUS-1', packIssue: '1', stock: 'all' })).body.packIssueCount).toBeGreaterThan(0);
+  });
+
+  it('düzenleme geçmişi: kim, ne zaman, neyi değiştirdi; yetkisiz rol göremez', async () => {
+    const h = (await editor.get(`/api/products/${pid}/history`)).body.rows;
+    expect(h.length).toBeGreaterThan(0); expect(h[0]).toHaveProperty('actor'); expect(JSON.stringify(h)).toContain('pack_qty');
+    expect((await viewer.get(`/api/products/${pid}/history`)).status).toBe(403);
+    expect((await editor.get('/api/products/00000000-0000-0000-0000-000000000000/history')).status).toBe(404);
+  });
+
+  it('Excel/CSV gramaj yükleme: önizleme değiştirmez, hata varsa uygulanmaz, onayla uygulanır ve denetlenir', async () => {
+    const mkv = async (code: string) => { const r = await post(editor, '/api/products', { code, name: 'Yükle ' + code, variants: [{ sku: code, packQty: 1, packUnit: 'kg', price: 100 }] }); return (await editor.get(`/api/products/${r.body.id}/edit`)).body.variants[0].id as string; };
+    const a = await mkv('PCK-1'); const b = await mkv('PCK-2');
+    const up = (agent: any, csv: string, apply = false) => agent.post('/api/catalog/pack-import' + (apply ? '?apply=1' : '')).set(H).attach('file', Buffer.from(csv), 'gramaj.csv');
+    const good = 'sku;paket_miktari;birim\nPCK-1;500;g\nPCK-2;1,5;kg\n';
+    expect((await up(viewer, good)).status).toBe(403);
+    const prev = await up(editor, good); expect(prev.status).toBe(201);
+    expect(prev.body).toMatchObject({ applied: false, total: 2, willChange: 2, same: 0, errors: 0 });
+    expect(Number((await getPool().query('SELECT pack_qty FROM product_variants WHERE id=$1', [a])).rows[0].pack_qty)).toBe(1);
+    const bad = 'sku;paket_miktari;birim\nPCK-1;500;g\nYOK-9;1;kg\nPCK-2;-3;kg\n';
+    const pv = await up(editor, bad); expect(pv.body.errors).toBe(2);
+    const refused = await up(editor, bad, true); expect(refused.status).toBe(400); expect(refused.body.message).toContain('hata');
+    expect(Number((await getPool().query('SELECT pack_qty FROM product_variants WHERE id=$1', [a])).rows[0].pack_qty)).toBe(1);
+    const ok = await up(editor, good, true); expect(ok.body).toMatchObject({ applied: true, willChange: 2 });
+    expect(Number((await getPool().query('SELECT pack_qty FROM product_variants WHERE id=$1', [a])).rows[0].pack_qty)).toBe(500);
+    expect((await getPool().query('SELECT pack_unit FROM product_variants WHERE id=$1', [a])).rows[0].pack_unit).toBe('g');
+    expect(JSON.stringify((await admin.get('/api/audit').query({ action: 'variant.updated' })).body)).toContain(a);
+    expect(b).toBeTruthy();
+  });
 });

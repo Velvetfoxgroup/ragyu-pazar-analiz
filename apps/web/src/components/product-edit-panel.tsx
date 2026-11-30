@@ -14,7 +14,7 @@ export function ProductEditPanel({ productId, variantId, onClose, onSaved }: { p
   useEffect(() => {
     if (!data) return; const p = data.product;
     setF({ name: p.name, category: str(p.category), subcategory: str(p.subcategory), brand: str(p.brand), imageUrl: str(p.image_url), active: p.active });
-    setVs(data.variants.map((v: any) => ({ id: v.id, sku: v.sku, packQty: dec(v.pack_qty), packUnit: v.pack_unit, price: dec(v.price), barcode: str(v.barcode), active: v.active })));
+    setVs(data.variants.map((v: any) => ({ id: v.id, sku: v.sku, packQty: dec(v.pack_qty), packUnit: v.pack_unit, price: dec(v.price), barcode: str(v.barcode), active: v.active, pack: v.pack })));
   }, [data]);
   useEffect(() => { const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
@@ -50,6 +50,8 @@ export function ProductEditPanel({ productId, variantId, onClose, onSaved }: { p
         <p className="sub">Gramaj değişince Ragyu TL/kg hesabı ve rakip eşleşme uyarıları otomatik güncellenir. Fiyat paket satış fiyatıdır (TRY).</p>
         {vs.map((v, i) => <div key={v.id} className={`vbox ${v.id === variantId ? 'sel' : ''}`}>
           <div className="grid g2"><Field label="SKU"><input style={w} value={v.sku} onChange={(e) => setV(i, 'sku', e.target.value)} required /></Field><Field label="Barkod"><input style={w} value={v.barcode} onChange={(e) => setV(i, 'barcode', e.target.value)} /></Field></div>
+          {v.pack?.suggestion && <div className="note" style={{ margin: '0 0 8px' }}>Ürün adından öneri: <b>{Number(v.pack.suggestion.qty)} {v.pack.suggestion.unit}</b> (kayıtlı: {v.packQty} {v.packUnit}). <button type="button" className="btn sm" onClick={() => setVs(vs.map((x, j) => (j === i ? { ...x, packQty: String(Number(v.pack.suggestion.qty)).replace('.', ','), packUnit: v.pack.suggestion.unit } : x)))}>Öneriyi forma yaz</button><div className="sub">Öneri yalnızca forma yazılır; Kaydet'e basmadan değişmez.</div></div>}
+          {v.pack?.issue === 'default_1kg' && <div className="sub" style={{ marginBottom: 6, color: 'var(--warn, #9a6700)' }}>⚠ Ürün adında gramaj yok ve kayıt 1 kg: varsayılan değer olabilir, gerçek gramajı doğrulayın.</div>}
           <div className="grid g3"><Field label="Paket miktarı"><input style={w} value={v.packQty} onChange={(e) => setV(i, 'packQty', e.target.value)} inputMode="decimal" required /></Field>
             <Field label="Birim"><select style={w} value={v.packUnit} onChange={(e) => setV(i, 'packUnit', e.target.value)}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></Field>
             <Field label="Satış fiyatı (TRY)"><input style={w} value={v.price} onChange={(e) => setV(i, 'price', e.target.value)} inputMode="decimal" /></Field></div>

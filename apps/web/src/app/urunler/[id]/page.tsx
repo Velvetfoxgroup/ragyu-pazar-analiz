@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { Shell, useLoad, Err, Loading, PosBadge, LinkBadge, RunBadge, Modal, Field, useMe, can, LineChart, COLORS, Tabs } from '@/components/ui';
 import { tl, n, pct, dt, ago, pack } from '@/lib/format';
+import { ProductHistory } from '@/components/product-history';
 
 const reasonText: Record<string, string> = { qty_unknown: 'Gramaj bilinmiyor', qty_conflict: 'Gramaj çelişkisi', price_jump: 'Fiyat sıçraması', content_mismatch: 'Ürün uyuşmuyor', unit_family: 'Birim türü uyuşmuyor', invalid_price: 'Geçersiz fiyat', accepted: 'Kabul edildi' };
 
@@ -106,6 +107,7 @@ function Inner() {
   const p = data.product;
   return <><div className="card"><div className="row" style={{ justifyContent: 'space-between' }}><div><b>{p.name}</b><div className="sub">{p.code} · {p.brand ?? '—'} · {p.category ?? '—'} · kaynak: {p.source}</div></div>
     {can(me, 'catalog:write') && <button className="btn" onClick={async () => { await api(`/products/${id}`, { method: 'PATCH', body: { active: !p.active } }); reload(); }}>{p.active ? 'Pasife al' : 'Aktif et'}</button>}</div></div>
-    {data.variants.map((v: any) => <Variant key={v.variant.id} v={v} me={me} reload={reload} />)}</>;
+    {data.variants.map((v: any) => <Variant key={v.variant.id} v={v} me={me} reload={reload} />)}
+    {can(me, 'catalog:write') && <ProductHistory productId={id} />}</>;
 }
 export default function Page() { return <Shell title="Ürün detayı" sub="Gramaj varyantları ayrı ayrı karşılaştırılır"><Inner /></Shell>; }

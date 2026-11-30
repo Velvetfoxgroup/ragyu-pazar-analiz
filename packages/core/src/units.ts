@@ -101,3 +101,25 @@ export function formatNumberTR(v: Decimal.Value | null | undefined): string {
   return trNum.format(new Decimal(v).toNumber());
 }
 export { Decimal };
+
+export type PackIssueCode = 'name_mismatch' | 'default_1kg';
+export interface PackAnalysis { suggestion: { qty: string; unit: Unit } | null; issue: PackIssueCode | null }
+
+/**
+ * Ürün adından gramaj önerisi çıkarır ve kayıtlı gramajla tutarlılığı değerlendirir. Yalnızca ÖNERİDİR; hiçbir yere otomatik yazılmaz.
+ * - name_mismatch: adda geçen gramaj kayıtlı gramajdan farklı (öneri = addaki gramaj)
+ * - default_1kg: adda gramaj yok ve kayıt 1 kg (içe aktarımda konan varsayılan olabilir; doğrulanmamış)
+ */
+export function analyzePack(name: string, qty: Decimal.Value, unit: string): PackAnalysis {
+  const parsed = parseQtyFromText(name);
+  const cur = toBase(qty, unit);
+  if (parsed) {
+    const pb = toBase(parsed.qty, parsed.unit);
+    const same = !!pb && !!cur && pb.unit === cur.unit && pb.qty.eq(cur.qty);
+    if (same) return { suggestion: null, issue: null };
+    return { suggestion: { qty: parsed.qty.toString(), unit: parsed.unit }, issue: 'name_mismatch' };
+  }
+  const isDefault = unit === 'kg' && new Decimal(qty).eq(1);
+  return { suggestion: null, issue: isDefault ? 'default_1kg' : null };
+}
+export const PACK_ISSUE_LABEL: Record<PackIssueCode, string> = { name_mismatch: 'Ad ile gramaj uyuşmuyor', default_1kg: 'Gramaj doğrulanmamış (1 kg)' };
