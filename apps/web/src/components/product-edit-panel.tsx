@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { Err, Field, useLoad } from '@/components/ui';
+import { Err, Field, ProductImage, useLoad } from '@/components/ui';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'adet'];
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
@@ -45,7 +45,8 @@ export function ProductEditPanel({ productId, variantId, onClose, onSaved }: { p
         <Field label="Ürün adı"><input style={w} value={f.name} onChange={set('name')} required autoFocus /></Field>
         <div className="grid g2"><Field label="Kategori"><input style={w} value={f.category} onChange={set('category')} /></Field><Field label="Alt kategori"><input style={w} value={f.subcategory} onChange={set('subcategory')} /></Field></div>
         <div className="grid g2"><Field label="Marka"><input style={w} value={f.brand} onChange={set('brand')} /></Field><Field label="Ürün kodu"><input style={w} value={data.product.code} disabled /></Field></div>
-        <Field label="Görsel adresi (URL)"><input style={w} value={f.imageUrl} onChange={set('imageUrl')} placeholder="https://…" inputMode="url" /></Field>
+        <Field label="Görsel adresi (URL)"><input style={w} value={f.imageUrl} onChange={set('imageUrl')} placeholder="https://…" inputMode="url" />
+          <div className="row" style={{ marginTop: 8, flexWrap: 'nowrap', gap: 10 }}><ProductImage src={f.imageUrl} size={80} alt={f.name} /><span className="sub">{f.imageUrl.trim() ? 'Önizleme: görsel burada görünmüyorsa adres yanlış ya da görsele dışarıdan erişilemiyor olabilir. Ürünler listesinde ve ürün sayfasında gösterilir.' : 'Görsel adresi girilirse ürün listesinde ve ürün sayfasında gösterilir.'}</span></div></Field>
         <div className="drawer-sec">Paketler ve fiyat (gramaj)</div>
         <p className="sub">Gramaj değişince Ragyu TL/kg hesabı ve rakip eşleşme uyarıları otomatik güncellenir. Fiyat paket satış fiyatıdır (TRY).</p>
         {vs.map((v, i) => <div key={v.id} className={`vbox ${v.id === variantId ? 'sel' : ''}`}>
