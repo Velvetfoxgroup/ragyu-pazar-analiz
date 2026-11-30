@@ -427,3 +427,24 @@ describe('Site hata davranışı', () => {
   });
 });
 
+describe('Kaynak kontrol aralığı düzenleme', () => {
+  it('yetkili kullanıcı aralığı değiştirir; geçersiz değer Türkçe hata verir; denetim ve sonraki kontrol zamanı güncellenir', async () => {
+    const db = getPool(); const org = (await db.query(`SELECT id FROM organizations ORDER BY created_at LIMIT 1`)).rows[0].id;
+    const sid = (await db.query(`INSERT INTO sources(org_id,name,domain,check_interval_minutes) VALUES ($1,'Aralık Test','aralik-test.example',360) RETURNING id`, [org])).rows[0].id;
+    const cp = (await db.query(`INSERT INTO competitor_products(org_id,source_id,title,url) VALUES ($1,$2,'x','https://aralik-test.example/a') RETURNING id`, [org, sid])).rows[0].id;
+    const tid = (await db.query(`INSERT INTO tracked_urls(org_id,source_id,competitor_product_id,url,origin,active,last_success_at,next_check_at) VALUES ($1,$2,$3,'https://aralik-test.example/a','manual',true, now() - interval '10 minutes', now() + interval '350 minutes') RETURNING id`, [org, sid, cp])).rows[0].id;
+    expect((await patch(editor, `/api/sources/${sid}`, { checkIntervalMinutes: 60 })).status).toBe(403);
+    const bad = await patch(admin, `/api/sources/${sid}`, { checkIntervalMinutes: 3 });
+    expect(bad.status).toBe(400); expect(bad.body.message).toMatch(/en az 5 dakika/);
+    expect((await patch(admin, `/api/sources/${sid}`, { checkIntervalMinutes: 20000 })).body.message).toMatch(/en fazla/);
+    expect((await patch(admin, `/api/sources/${sid}`, { checkIntervalMinutes: 7.5 })).body.message).toMatch(/tam sayı/);
+    expect((await db.query(`SELECT check_interval_minutes FROM sources WHERE id=$1`, [sid])).rows[0].check_interval_minutes).toBe(360);
+    expect((await patch(admin, `/api/sources/${sid}`, { checkIntervalMinutes: 30 })).status).toBe(200);
+    expect((await db.query(`SELECT check_interval_minutes FROM sources WHERE id=$1`, [sid])).rows[0].check_interval_minutes).toBe(30);
+    const mins = (await db.query(`SELECT extract(epoch FROM (next_check_at - now()))/60 AS m FROM tracked_urls WHERE id=$1`, [tid])).rows[0].m;
+    expect(Number(mins)).toBeGreaterThan(18); expect(Number(mins)).toBeLessThan(21);
+    const au = (await admin.get('/api/audit').query({ action: 'source.updated' })).body.find((a: any) => a.entity_id === sid);
+    expect(au.details).toMatchObject({ checkIntervalFrom: 360, checkIntervalTo: 30 });
+    expect((await admin.get('/api/sources')).body.sources.find((s: any) => s.id === sid).check_interval_minutes).toBe(30);
+  });
+});

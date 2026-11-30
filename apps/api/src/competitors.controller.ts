@@ -49,11 +49,21 @@ export class CompetitorsController {
 
   @Perm('source:manage') @Patch('sources/:id')
   async updateSource(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    const b = parse(z.object({ name: z.string().optional(), adapterKey: z.string().optional(), config: z.record(z.string(), z.any()).optional(), active: z.boolean().optional(), checkIntervalMinutes: z.number().int().min(5).optional(), staleAfterHours: z.number().int().min(1).optional(), minIntervalMs: z.number().int().min(500).optional() }), body);
+    const interval = z.number({ error: 'Kontrol aralığı sayı olmalıdır.' }).int('Kontrol aralığı tam sayı (dakika) olmalıdır.').min(5, 'Kontrol aralığı en az 5 dakika olabilir.').max(10080, 'Kontrol aralığı en fazla 10080 dakika (7 gün) olabilir.');
+    const b = parse(z.object({ name: z.string().optional(), adapterKey: z.string().optional(), config: z.record(z.string(), z.any()).optional(), active: z.boolean().optional(), checkIntervalMinutes: interval.optional(), staleAfterHours: z.number().int().min(1).optional(), minIntervalMs: z.number().int().min(500).optional() }), body);
+    const old = (await this.db.query(`SELECT check_interval_minutes FROM sources WHERE id=$1 AND org_id=$2`, [id, u.orgId])).rows[0];
+    if (!old) throw httpErr(404, 'Kaynak bulunamadı.', 'not_found');
     const r = await this.db.query(`UPDATE sources SET name=COALESCE($3,name), adapter_key=COALESCE($4,adapter_key), config=COALESCE($5::jsonb,config), active=COALESCE($6,active), check_interval_minutes=COALESCE($7,check_interval_minutes), stale_after_hours=COALESCE($8,stale_after_hours), min_interval_ms=COALESCE($9,min_interval_ms) WHERE id=$1 AND org_id=$2 RETURNING id`,
       [id, u.orgId, b.name ?? null, b.adapterKey ?? null, b.config ? JSON.stringify(b.config) : null, b.active ?? null, b.checkIntervalMinutes ?? null, b.staleAfterHours ?? null, b.minIntervalMs ?? null]);
     if (!r.rowCount) throw httpErr(404, 'Kaynak bulunamadı.', 'not_found');
-    await auditFrom(this.db, u, 'source.updated', 'source', id, b);
+    const changed = b.checkIntervalMinutes != null && b.checkIntervalMinutes !== old.check_interval_minutes;
+    if (changed) {
+      // Yeni aralık bir sonraki planlı kontrolü de etkilesin: en son başarılı kontrolden itibaren yeni aralık kadar sonrası.
+      // Hatalı (geri çekilmede) ve hiç kontrol edilmemiş (kademeli başlatılan) URL'lerin zamanlaması korunur.
+      await this.db.query(`UPDATE tracked_urls SET next_check_at = GREATEST(now(), last_success_at + ($3 || ' minutes')::interval)
+        WHERE source_id=$1 AND org_id=$2 AND active AND last_success_at IS NOT NULL AND consecutive_failures=0`, [id, u.orgId, String(b.checkIntervalMinutes)]);
+    }
+    await auditFrom(this.db, u, 'source.updated', 'source', id, changed ? { ...b, checkIntervalFrom: old.check_interval_minutes, checkIntervalTo: b.checkIntervalMinutes } : b);
     return { ok: true };
   }
 
