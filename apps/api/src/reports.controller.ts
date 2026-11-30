@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Param, Query, Res } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { ReportFilters, comparison, cheapest, sellerCompare, summary, periodChange, dashboard, worklist, unmatched, toXlsx, XlsxCol, POSITION_LABEL } from '@ragyu/core';
+import { ReportFilters, comparison, cheapest, sellerCompare, summary, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, XlsxCol, POSITION_LABEL } from '@ragyu/core';
 import { DB, CurrentUser, AuthUser, httpErr } from './infra';
 
 export function parseFilters(q: Record<string, string | undefined>): ReportFilters {
@@ -23,6 +23,7 @@ export class ReportsController {
   constructor(@Inject(DB) private db: Pool) {}
 
   @Get('dashboard') dashboard(@CurrentUser() u: AuthUser, @Query() q: any) { return dashboard(this.db, u.orgId, parseFilters(q)); }
+  @Get('price-changes') priceChanges(@CurrentUser() u: AuthUser, @Query() q: any) { return priceChanges(this.db, u.orgId, { windowHours: Number(q.hours) || undefined }); }
   @Get('worklist') worklist(@CurrentUser() u: AuthUser) { return worklist(this.db, u.orgId); }
   @Get('unmatched') unmatched(@CurrentUser() u: AuthUser) { return unmatched(this.db, u.orgId); }
 
