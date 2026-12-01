@@ -8,6 +8,7 @@ export * from './scrape';
 export * from './queue';
 export * from './reports';
 export * from './adapters/sites';
+export * from './adapters/ragyu';
 export * from './price-changes';
 export * from './site-names';
 export * from './own-prices';

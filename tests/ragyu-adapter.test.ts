@@ -1,0 +1,60 @@
+/**
+ * ragyu.com.tr sayfa yapıları (canlı sayfalardan 2026-12-01'de gözlenen yapının küçültülmüş kopyaları).
+ */
+import { describe, it, expect } from 'vitest';
+import { getAdapter, adapterKeyForHost, parseRagyuQty, pickRagyuVariant, toVariantPrice, unitPrice } from '../packages/core/src';
+
+const offer = (price: string) => ({ '@type': 'Offer', priceCurrency: 'try', price, availability: 'InStock' });
+const page = (ld: object, extra = '') => `<html><head><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body>${extra}</body></html>`;
+const group = (name: string, vs: [string, string, string][]) => page({ '@context': 'https://schema.org/', '@type': 'ProductGroup', productGroupID: '1', name, brand: { '@type': 'Brand', name: 'ragyu' },
+  hasVariant: vs.map(([sku, label, p]) => ({ '@type': 'Product', name: `${name} - ${label}`, sku, offers: offer(p) })) });
+const single = (name: string, p: string, tanim?: string) => page({ '@type': 'Product', name, sku: 'X', offers: offer(p) },
+  tanim ? `<script>var d={"productVariantData":[{"id":8,"tanim":"${tanim}","tipID":3,"aktif":true}],"productAssortmentList":[]};</script>` : '');
+const ex = (html: string) => getAdapter('ragyu').extract(html, {});
+
+describe('ragyu.com.tr adaptörü', () => {
+  it('alan adı ragyu adaptörüne gider', () => expect(adapterKeyForHost('www.ragyu.com.tr')).toBe('ragyu'));
+
+  it('ProductGroup (500g + 1kg): üst düzey fiyat yok, iki varyant okunur', () => {
+    const e = ex(group('Bonfile', [['PRE2023-10', '500g', '1375.00'], ['PRE2023-10K', '1kg', '2750.00']]));
+    expect(e.salePrice).toBeNull(); expect(e.variants).toHaveLength(2);
+    expect(e.variants!.map((v) => [v.qty, v.unit, v.price])).toEqual([['500', 'g', '1375'], ['1', 'kg', '2750']]);
+  });
+
+  it('1 kg paketli ürün için 1 kg seçeneği doğrudan alınır (ölçekleme yok)', () => {
+    const e = ex(group('Bonfile', [['A', '500g', '1375.00'], ['AK', '1kg', '2750.00']]));
+    const v = pickRagyuVariant(e.variants!, { qty: '1', unit: 'kg' })!;
+    expect(v.price).toBe('2750');
+    expect(toVariantPrice(v.price, { qty: v.qty, unit: v.unit }, { qty: '1', unit: 'kg' }).price.toString()).toBe('2750');
+  });
+
+  it('yalnızca 500g varsa fiyat kg bazına ölçeklenir', () => {
+    const e = ex(group('X', [['A', '500g', '1375.00']]));
+    const v = pickRagyuVariant(e.variants!, { qty: '1', unit: 'kg' })!;
+    expect(toVariantPrice(v.price, { qty: v.qty, unit: v.unit }, { qty: '1', unit: 'kg' }).price.toString()).toBe('2750');
+  });
+
+  it('ölçülemeyen etiketler (Dilim/Steak) varsa okuma başarısız sayılır, tahmin yok', () => {
+    const e = ex(group('Kuzu Sırt', [['A', 'Dilim', '500.00'], ['B', 'Steak', '600.00']]));
+    expect(pickRagyuVariant(e.variants!, { qty: '1', unit: 'kg' })).toBeNull();
+  });
+
+  it('tek gramajlı ürün: gramaj gömülü veriden gelir, 500g fiyatı kg bazına çevrilir (yanlış yarı fiyat yazılmaz)', () => {
+    const e = ex(single('Kuzu Gerdan', '500.00', '500g'));
+    expect(e.salePrice).toBe('500'); expect(e.packQty).toBe('500'); expect(e.packUnit).toBe('g');
+    expect(unitPrice(e.salePrice!, e.packQty!, e.packUnit!)!.value.toString()).toBe('1000');
+    expect(toVariantPrice(e.salePrice!, { qty: e.packQty, unit: e.packUnit }, { qty: '1', unit: 'kg' }).price.toString()).toBe('1000');
+  });
+
+  it('aralıklı gramaj orta değerle tahmin edilir ve işaretlenir', () => {
+    const e = ex(single('Antrikot', '1168.75', '400-450g'));
+    expect(e.packQty).toBe('425'); expect(e.qtyApprox).toBe(true);
+    expect(parseRagyuQty('2-2.5kg')!.qty.toString()).toBe('2.25');
+    expect(parseRagyuQty('200-250g 1 Paket 4 Adet')!.qty.toString()).toBe('225');
+  });
+
+  it('gramajı olmayan ürün (reçel, sos): sayfa fiyatı paket fiyatı kalır', () => {
+    const e = ex(single('Hardal', '1200.00'));
+    expect(e.salePrice).toBe('1200'); expect(e.packQty).toBeNull();
+  });
+});

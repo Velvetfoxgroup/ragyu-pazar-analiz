@@ -3,6 +3,7 @@ import Decimal from 'decimal.js';
 import { safeFetch, FetchResult, UrlBlockedError, validateUrlSyntax } from './ssrf';
 import { getAdapter, Extracted } from './extract';
 import { adapterKeyForHost } from './adapters/sites';
+import { pickRagyuVariant } from './adapters/ragyu';
 import { toBase } from './units';
 import { tx } from './db';
 
@@ -83,16 +84,28 @@ export async function runOwnCheck(db: Pool, ownUrlId: string, opts: OwnCheckOpti
   const adapter = getAdapter(adapterKeyForHost(host));
   let ex: Extracted;
   try { ex = adapter.extract(res.body, o.extraction ?? {}); } catch (e: any) { return fail(`Sayfa ayrıştırılamadı: ${e.message}`, res.status); }
+  // Çok gramajlı sayfa (ör. 500 g / 1 kg, tek adres): ürünün paketine uyan gramajın fiyatı alınır; asla ilk görünen fiyat değil.
+  let groupNote: string | null = null;
+  if (ex.variants) {
+    if (!ex.variants.length) return fail('Sayfada gramaj seçenekleri var ama hiçbirinde fiyat yok.', res.status);
+    const pick = pickRagyuVariant(ex.variants, { qty: o.pack_qty, unit: o.pack_unit });
+    if (!pick) return fail(`Gramaj seçeneklerinin hiçbiri ölçülemedi (${ex.variants.map((v) => v.name).join(', ')}); bu ürün için fiyat okunamıyor, eski fiyat korunuyor.`, res.status);
+    ex = { ...ex, salePrice: pick.price, packQty: pick.qty, packUnit: pick.unit, inStock: pick.inStock, qtyApprox: pick.approx };
+    groupNote = `sayfadaki "${pick.name}" seçeneği okundu`;
+  }
   const page = ex.salePrice ? new Decimal(ex.salePrice) : null;
   if (!page || page.lte(0)) return fail('Sayfada fiyat bulunamadı; sayfa yapısı değişmiş olabilir.', res.status);
   if (ex.inStock === false) { /* stokta olmayan ürünün de fiyatı geçerli kalır; yalnızca bilgi olarak saklanır */ }
 
   const conv = toVariantPrice(page, { qty: ex.packQty, unit: ex.packUnit }, { qty: o.pack_qty, unit: o.pack_unit });
+  if (groupNote) conv.note = conv.note ? `${groupNote}; ${conv.note}` : groupNote;
   const common = [o.id, ex.title, page.toString(), ex.packQty ?? null, ex.packUnit ?? null, ex.inStock];
   // Sıçrama koruması: mevcut fiyata göre eşiği aşan değişiklik otomatik uygulanmaz, onay bekler.
   const cur = o.variant_price ? new Decimal(o.variant_price) : null;
-  if (cur && cur.gt(0) && conv.price.minus(cur).abs().div(cur).gt(OWN_JUMP_THRESHOLD())) {
-    const msg = `Fiyat sıçraması: ${round2(cur)} → ${conv.price} TL (eşik %${OWN_JUMP_THRESHOLD().mul(100)}). Onaylanana kadar eski fiyat korunuyor.`;
+  // Gramaj aralıktan tahmin edildiyse (ör. "400-450g") fiyat otomatik uygulanmaz; %5'ten fazla fark varsa onaya düşer.
+  const jumpLimit = ex.qtyApprox ? new Decimal('0.05') : OWN_JUMP_THRESHOLD();
+  if (cur && cur.gt(0) && conv.price.minus(cur).abs().div(cur).gte(jumpLimit)) {
+    const msg = `${ex.qtyApprox ? 'Tahmini gramajlı fiyat' : 'Fiyat sıçraması'}: ${round2(cur)} → ${conv.price} TL (eşik %${jumpLimit.mul(100)}${conv.note ? `; ${conv.note}` : ''}). Onaylanana kadar eski fiyat korunuyor.`;
     await db.query(
       `UPDATE own_urls SET page_title=$2, page_price=$3, page_qty=$4, page_unit=$5, in_stock=$6, last_status='review', last_error=$7, pending_price=$8, last_checked_at=now(),
               last_success_at=now(), consecutive_failures=0, next_check_at=now() + ($9 || ' minutes')::interval WHERE id=$1`, [...common, msg, conv.price.toString(), interval]);

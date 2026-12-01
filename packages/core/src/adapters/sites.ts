@@ -17,6 +17,7 @@ import * as cheerio from 'cheerio';
 import Decimal from 'decimal.js';
 import { Extracted, SourceAdapter, empty, merge, registerAdapter, txt } from '../extract';
 import { parsePrice, parseQtyFromText } from '../units';
+import { ragyuAdapter } from './ragyu';
 
 type Part = Partial<Extracted>;
 const dec = (v: string | number | null | undefined, dotDecimal = false) => { const p = parsePrice(v === undefined || v === null ? null : String(v), { dotDecimal }); return p ? p.toString() : null; };
@@ -231,10 +232,11 @@ export function adapterKeyForHost(host: string): string {
   const map: [RegExp, string][] = [
     [/(^|\.)etineniyisi\.com$/, 'etineniyisi'], [/(^|\.)nebyandogal\.com$/, 'nebyandogal'], [/(^|\.)organikasap\.com$/, 'organikasap'],
     [/(^|\.)tazedirekt\.com$/, 'tazedirekt'], [/(^|\.)macrocenter\.com\.tr$/, 'macrocenter'], [/(^|\.)migros\.com\.tr$/, 'migros'],
-    [/(^|\.)fumeci\.com$/, 'fumeci'], [/(^|\.)dilekgurme\.(net|com)$/, 'dilekgurme'], [/(^|\.)amasyaeturunleri\.com\.tr$/, 'amasya'],
+    [/(^|\.)fumeci\.com$/, 'fumeci'], [/(^|\.)dilekgurme\.(net|com)$/, 'dilekgurme'], [/(^|\.)amasyaeturunleri\.com\.tr$/, 'amasya'], [/(^|\.)ragyu\.com\.tr$/, 'ragyu'],
   ];
   return map.find(([re]) => re.test(h))?.[1] ?? 'generic-html';
 }
 
 export const SITE_ADAPTERS = [etinEnIyisiAdapter, nebyanAdapter, organikasapAdapter, tazedirektAdapter, macrocenterAdapter, fumeciAdapter, dilekGurmeAdapter, amasyaAdapter, migrosAdapter];
+registerAdapter(ragyuAdapter);
 for (const a of SITE_ADAPTERS) registerAdapter(a);

@@ -14,7 +14,13 @@ export interface Extracted {
   shippingFee: string | null;
   multibuyMin: number | null;
   method: string;
+  /** Sayfada birden çok gramaj/varyant varsa her birinin fiyatı (ör. 500 g ve 1 kg). Seçimi çağıran yapar. */
+  variants?: ExtractedVariant[];
+  /** Gramaj bir aralıktan (ör. 400-450 g) orta değerle tahmin edildi. */
+  qtyApprox?: boolean;
 }
+
+export interface ExtractedVariant { name: string; sku: string | null; price: string; qty: string | null; unit: Unit | null; approx: boolean; inStock: boolean | null }
 
 export interface ExtractConfig {
   selectors?: { title?: string; price?: string; listPrice?: string; stock?: string; qty?: string; campaign?: string; shipping?: string; brand?: string };
