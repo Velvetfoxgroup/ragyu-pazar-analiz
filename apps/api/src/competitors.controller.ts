@@ -4,7 +4,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import type { Pool } from 'pg';
-import { can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost } from '@ragyu/core';
+import { can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, unlearnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom, QueueService } from './infra';
 
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'adet']);
@@ -346,6 +346,11 @@ export class CompetitorsController {
     if (b.status === 'approved' && (l.mismatches as any[]).length && !b.note?.trim()) throw httpErr(400, 'Uyuşmazlık görünen eşleşmeyi onaylamak için gerekçe yazın.', 'note_required');
     await this.db.query(`UPDATE product_links SET status=$2, note=COALESCE($3,note), reviewed_by=$4, reviewed_at=now(), updated_at=now() WHERE id=$1`, [id, b.status, b.note ?? null, u.id]);
     await auditFrom(this.db, u, `link.${b.status}`, 'link', id, { from: l.status, note: b.note, mismatches: l.mismatches });
+    if (l.status === 'approved' && b.status !== 'approved') {
+      // Onaydan çıkan eşleşmenin otomatik eklediği site adı eski üründen geri alınır.
+      const pid = (await this.db.query('SELECT product_id FROM product_variants WHERE id=$1', [l.variant_id])).rows[0]?.product_id;
+      if (pid) await unlearnSiteName(this.db, l.competitor_product_id, pid).catch(() => 0);
+    }
     if (b.status === 'approved') {
       // URL'den türetilmemiş (gerçek) rakip başlığı varsa hemen site adlarına eklenir; türetilmişse ilk taramada eklenir.
       const cp = (await this.db.query('SELECT title, title_auto FROM competitor_products WHERE id=$1', [l.competitor_product_id])).rows[0];
@@ -354,20 +359,50 @@ export class CompetitorsController {
     return { ok: true };
   }
 
-  /** Eşleşmeyi düzelt: başka bir Ragyu varyantına taşı; yeniden onay gerekir. */
+  /** Toplu onay: yalnızca onay bekleyen ve uyuşmazlık uyarısı OLMAYAN eşleşmeler onaylanır (sunucuda zorlanır).
+   *  Uyuşmazlık uyarılı olanlar atlanır; onları tek tek gerekçeyle onaylamak gerekir. Her kayıt için ayrı denetim kaydı yazılır. */
+  @Perm('match:approve') @Post('links/bulk-approve')
+  async bulkApprove(@CurrentUser() u: AuthUser, @Body() body: unknown) {
+    const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(500) }), body);
+    const { rows } = await this.db.query(
+      `UPDATE product_links l SET status='approved', reviewed_by=$3, reviewed_at=now(), updated_at=now(), note=COALESCE(l.note,'Toplu onay')
+        FROM (SELECT id, status AS prev FROM product_links WHERE id = ANY($1) AND org_id=$2 AND status IN ('review','suggested') AND jsonb_array_length(COALESCE(mismatches,'[]'::jsonb))=0 FOR UPDATE) p
+       WHERE l.id=p.id RETURNING l.id, l.competitor_product_id, p.prev`, [b.ids, u.orgId, u.id]);
+    let learned = 0;
+    for (const r of rows) {
+      await auditFrom(this.db, u, 'link.approved', 'link', r.id, { from: r.prev, bulk: true });
+      const cp = (await this.db.query('SELECT title, title_auto FROM competitor_products WHERE id=$1', [r.competitor_product_id])).rows[0];
+      if (cp && !cp.title_auto) learned += await learnSiteName(this.db, r.competitor_product_id, cp.title).catch(() => 0);
+    }
+    const approvedIds = new Set(rows.map((r) => r.id));
+    const left = b.ids.filter((id) => !approvedIds.has(id));
+    const skippedMismatch = left.length ? (await this.db.query(`SELECT count(*)::int AS n FROM product_links WHERE id = ANY($1) AND org_id=$2 AND status IN ('review','suggested') AND jsonb_array_length(COALESCE(mismatches,'[]'::jsonb))>0`, [left, u.orgId])).rows[0].n : 0;
+    await auditFrom(this.db, u, 'link.bulk_approved', 'link', undefined, { requested: b.ids.length, approved: rows.length, skippedMismatch });
+    return { requested: b.ids.length, approved: rows.length, skippedMismatch, skippedOther: left.length - skippedMismatch, siteNamesLearned: learned };
+  }
+
+  /** Eşleşmeyi başka bir Ragyu varyantına taşı (her durumdaki eşleşme için).
+   *  Onay yetkisi olan kullanıcı onaylı bir eşleşmeyi taşırsa ve yeni üründe uyuşmazlık uyarısı yoksa (ya da gerekçe verilirse) eşleşme onaylı kalır;
+   *  aksi halde incelemeye düşer. Eski üründe bu eşleşmenin otomatik eklediği site adı geri alınır. */
   @Perm('match:write') @Post('links/:id/reassign')
   async reassign(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    const b = parse(z.object({ variantId: z.string().uuid() }), body);
+    const b = parse(z.object({ variantId: z.string().uuid(), note: z.string().max(500).optional() }), body);
     const l = (await this.db.query('SELECT * FROM product_links WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
     const v = (await this.db.query(`SELECT v.*, p.name, p.brand, p.attrs, p.site_names FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1 AND v.org_id=$2`, [b.variantId, u.orgId])).rows[0];
     if (!l || !v) throw httpErr(404, 'Kayıt bulunamadı.', 'not_found');
+    if (l.variant_id === b.variantId) throw httpErr(400, 'Eşleşme zaten bu üründe.', 'same_variant');
     const cp = (await this.db.query('SELECT * FROM competitor_products WHERE id=$1', [l.competitor_product_id])).rows[0];
     const mm = findMismatches({ title: v.name, aliases: v.site_names, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title: cp.title, brand: cp.brand, attrs: cp.attrs, packQty: cp.attrs?.pack_qty, packUnit: cp.attrs?.pack_unit });
+    const oldProductId = (await this.db.query('SELECT product_id FROM product_variants WHERE id=$1', [l.variant_id])).rows[0]?.product_id;
+    const keep = l.status === 'approved' && can(u.role, 'match:approve') && (!mm.length || !!b.note?.trim());
+    const status = keep ? 'approved' : 'review';
     try {
-      await this.db.query(`UPDATE product_links SET variant_id=$2, status='review', mismatches=$3, reviewed_by=NULL, reviewed_at=NULL, updated_at=now() WHERE id=$1`, [id, b.variantId, JSON.stringify(mm)]);
+      await this.db.query(`UPDATE product_links SET variant_id=$2, status=$3, mismatches=$4, note=COALESCE($5,note), reviewed_by=$6, reviewed_at=${keep ? 'now()' : 'NULL'}, updated_at=now() WHERE id=$1`, [id, b.variantId, status, JSON.stringify(mm), b.note?.trim() || null, keep ? u.id : null]);
     } catch (e: any) { if (e.code === '23505') throw httpErr(409, 'Bu ürün için bu rakip eşleşmesi zaten var.', 'duplicate'); throw e; }
-    await auditFrom(this.db, u, 'link.reassigned', 'link', id, { fromVariant: l.variant_id, toVariant: b.variantId });
-    return { ok: true, mismatches: mm };
+    if (l.status === 'approved' && oldProductId && oldProductId !== v.product_id) await unlearnSiteName(this.db, l.competitor_product_id, oldProductId).catch(() => 0);
+    if (keep && !cp.title_auto) await learnSiteName(this.db, l.competitor_product_id, cp.title).catch(() => 0);
+    await auditFrom(this.db, u, 'link.reassigned', 'link', id, { fromVariant: l.variant_id, toVariant: b.variantId, fromStatus: l.status, toStatus: status, mismatches: mm, note: b.note });
+    return { ok: true, status, mismatches: mm };
   }
 
   /** Eşleşmemiş rakip ürünleri için benzerlik tabanlı öneri üretir. Öneriler yalnızca "önerildi" olur; insan onayı gerekir. */

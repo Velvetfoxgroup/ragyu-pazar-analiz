@@ -1,5 +1,6 @@
 'use client';
 import React, { useState } from 'react';
+import { ReassignModal } from '@/components/reassign-modal';
 import { useParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { Shell, useLoad, Err, Loading, PosBadge, ProductImage, LinkBadge, RunBadge, Modal, Field, useMe, can, LineChart, COLORS, Tabs } from '@/components/ui';
@@ -93,7 +94,7 @@ function OwnUrls({ v, me, reload }: { v: any; me: any; reload: () => void }) {
 }
 
 function Variant({ v, me, reload }: { v: any; me: any; reload: () => void }) {
-  const row = v.comparison; const [add, setAdd] = useState(false); const [tab, setTab] = useState('offers'); const [open, setOpen] = useState<string | null>(null); const [err, setErr] = useState<string | null>(null);
+  const row = v.comparison; const [add, setAdd] = useState(false); const [tab, setTab] = useState('offers'); const [open, setOpen] = useState<string | null>(null); const [err, setErr] = useState<string | null>(null); const [mv, setMv] = useState<any>(null);
   const [price, setPrice] = useState(v.variant.price ? String(Number(v.variant.price)) : ''); const [ed, setEd] = useState(false);
   const bySource: Record<string, { x: number; y: number }[]> = {};
   v.history.filter((o: any) => o.quality === 'ok' && o.unit_price).forEach((o: any) => { (bySource[o.source_name] ??= []).push({ x: new Date(o.observed_at).getTime(), y: Number(o.unit_price) }); });
@@ -101,6 +102,7 @@ function Variant({ v, me, reload }: { v: any; me: any; reload: () => void }) {
   const series = [{ name: 'Ragyu', color: COLORS[0], points: ownPts.length === 1 ? [...ownPts, { x: Date.now(), y: ownPts[0].y }] : ownPts }, ...Object.entries(bySource).map(([k, p], i) => ({ name: k, color: COLORS[(i + 1) % COLORS.length], points: p }))];
   const mult = row.ownUnitKnown ? 1000 / (['g', 'ml'].includes(v.variant.pack_unit) ? Number(v.variant.pack_qty) : Number(v.variant.pack_qty) * 1000) : null;
   return <div className="card">
+    {mv && <ReassignModal link={mv} onClose={() => setMv(null)} onDone={() => { setMv(null); reload(); }} />}
     {add && <AddUrl variantId={v.variant.id} onClose={() => setAdd(false)} onDone={reload} />}
     <div className="row" style={{ justifyContent: 'space-between' }}>
       <div><h2 style={{ margin: 0 }}>{pack(v.variant.pack_qty, v.variant.pack_unit)} <span className="sub">· SKU {v.variant.sku}</span></h2>
@@ -117,7 +119,7 @@ function Variant({ v, me, reload }: { v: any; me: any; reload: () => void }) {
         <td className="r">{tl(o.salePrice)}{o.listPrice && <div className="sub"><s>{tl(o.listPrice)}</s></div>}{o.shippingFee && <div className="sub">kargo {tl(o.shippingFee)}</div>}{o.campaign && <div className="sub">{o.campaign}</div>}{o.multibuyMin > 1 && <div className="sub">{o.multibuyMin} adet şartı</div>}</td>
         <td className="nowrap">{o.packQty ? pack(o.packQty, o.packUnit) : '—'}<div className="sub">{o.qtySource === 'override' ? 'düzeltme' : o.qtySource === 'page' ? 'sayfadan' : o.qtySource === 'manual' ? 'elle' : ''}</div></td>
         <td className="r"><b>{o.eligible ? tl(o.unitPrice) : <span className="muted">{tl(o.unitPrice)}</span>}</b></td><td>{o.inStock === null ? '—' : o.inStock ? 'Var' : <span className="badge b-bad">Yok</span>}</td><td className="nowrap">{ago(o.observedAt)}</td>
-        <td className="r nowrap"><button className="btn sm" onClick={() => setOpen(open === o.linkId ? null : o.linkId)}>Gramaj hesabı</button> {o.linkStatus !== 'approved' && can(me, 'match:approve') && <button className="btn sm pri" onClick={async () => { const note = o.mismatches?.length ? prompt('Uyuşmazlık var; onay gerekçesi:') : undefined; if (o.mismatches?.length && !note) return; try { await api(`/links/${o.linkId}/status`, { method: 'POST', body: { status: 'approved', note } }); reload(); } catch (x: any) { setErr(x.message); } }}>Onayla</button>} {o.linkStatus !== 'rejected' && can(me, 'match:write') && <button className="btn sm" onClick={async () => { try { await api(`/links/${o.linkId}/status`, { method: 'POST', body: { status: 'rejected' } }); reload(); } catch (x: any) { setErr(x.message); } }}>Reddet</button>}</td></tr>
+        <td className="r nowrap"><button className="btn sm" onClick={() => setOpen(open === o.linkId ? null : o.linkId)}>Gramaj hesabı</button> {can(me, 'match:write') && <button className="btn sm" title="Bu rakip ürünü başka bir Ragyu ürününe taşı" onClick={() => setMv({ id: o.linkId, status: o.linkStatus, competitor_title: o.title, pack_qty: v.variant.pack_qty, pack_unit: v.variant.pack_unit })}>Eşleşmeyi değiştir</button>} {o.linkStatus !== 'approved' && can(me, 'match:approve') && <button className="btn sm pri" onClick={async () => { const note = o.mismatches?.length ? prompt('Uyuşmazlık var; onay gerekçesi:') : undefined; if (o.mismatches?.length && !note) return; try { await api(`/links/${o.linkId}/status`, { method: 'POST', body: { status: 'approved', note } }); reload(); } catch (x: any) { setErr(x.message); } }}>Onayla</button>} {o.linkStatus !== 'rejected' && can(me, 'match:write') && <button className="btn sm" onClick={async () => { try { await api(`/links/${o.linkId}/status`, { method: 'POST', body: { status: 'rejected' } }); reload(); } catch (x: any) { setErr(x.message); } }}>Reddet</button>}</td></tr>
         {open === o.linkId && <tr><td colSpan={8}><div className="note"><b>Gramaj hesabı.</b> Paket fiyatı {tl(o.comparedPrice ?? o.salePrice)} ({o.shippingFee && row.offers ? 'kargo dahil olabilir' : 'kargo hariç'}) ÷ ({o.packQty ? n(o.packQty) : '?'} {o.packUnit ?? ''} ÷ 1000) = <b>{tl(o.unitPrice)}/{o.per ?? 'kg'}</b>. Gramaj kaynağı: {o.qtySource ?? 'yok'}.{o.excluded && <> Kıyasa dahil değil: <b>{o.excludedLabel}</b>.</>}</div></td></tr>}</React.Fragment>)}
       {row.offers.length === 0 && <tr><td colSpan={8} className="muted">Bu varyant için rakip yok. “Rakip bağlantıları” sekmesinden URL ekleyin.</td></tr>}</tbody></table></div>}
     {tab === 'own' && <OwnUrls v={v} me={me} reload={reload} />}
