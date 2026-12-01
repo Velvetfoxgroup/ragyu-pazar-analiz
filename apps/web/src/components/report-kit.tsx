@@ -103,6 +103,11 @@ export const REPORT_KIT_CSS = `
 .rk-insights ul{margin:6px 0 8px;padding-left:20px}.rk-insights li{margin:4px 0}
 .rk-health{display:flex;flex-direction:column}.rk-hrow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:13px}.rk-hrow:last-child{border-bottom:0}.rk-hrow small{color:var(--muted);margin-left:6px}.rk-hrow b{font-size:16px;font-variant-numeric:tabular-nums}
 .rk-none{color:var(--muted);font-size:13px;padding:10px 0}
+/* Genel özet: bölümler (PDF'te her bölüm yeni sayfada) ve içindekiler */
+.rk-sec{margin-top:26px}.rk-sec-h{display:flex;align-items:center;gap:10px;font-size:20px;margin:0 0 10px;padding-bottom:8px;border-bottom:2px solid var(--brand)}.rk-sec-h span{background:var(--brand);color:#fff;border-radius:6px;min-width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-size:15px}.rk-sec-n{margin-bottom:10px}
+.rk-toc{margin:6px 0 0;padding-left:22px}.rk-toc li{margin:6px 0}.rk-toc small{display:block;color:var(--muted)}
+.rk-sec .rk-wide{break-after:auto}
+@media print{.rk-sec{break-before:page;margin-top:0}}
 @media(max-width:900px){.rk-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rk-charts{grid-template-columns:1fr}.rk-row{grid-template-columns:minmax(90px,40%) 1fr 56px}}
 `;
 export const ReportKitStyle = () => <style dangerouslySetInnerHTML={{ __html: REPORT_KIT_CSS }} />;
