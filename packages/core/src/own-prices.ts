@@ -17,6 +17,8 @@ export interface OwnCheckOptions { fetcher?: OwnFetcher; userId?: string | null;
 export interface OwnCheckResult {
   id: string; status: 'ok' | 'review' | 'error'; error?: string; message?: string; checkedAt: string;
   pagePrice?: string | null; variantPrice?: string | null; applied?: boolean; priceChanged?: boolean; httpStatus?: number; qtyNote?: string;
+  /** Aralıklı gramaj: fiyat adet fiyatıdır, kg karşılığı orta değerden TAHMİN edildi. priceMin/priceMax aralığın uçlarına göre paket fiyatı. */
+  qtyApprox?: boolean; priceMin?: string; priceMax?: string;
 }
 
 export const OWN_JUMP_THRESHOLD = () => new Decimal(process.env.OWN_PRICE_JUMP_THRESHOLD ?? '0.5');
@@ -48,11 +50,11 @@ export function toVariantPrice(pagePrice: Decimal.Value, page: { qty?: string | 
 export async function applyOwnPrice(db: Pool, variantId: string, ownUrlId?: string): Promise<{ price: string | null; changed: boolean }> {
   const v = (await db.query('SELECT org_id, price FROM product_variants WHERE id=$1', [variantId])).rows[0];
   const best = (await db.query(
-    `SELECT id, last_price FROM own_urls WHERE variant_id=$1 AND active AND last_status='ok' AND last_price IS NOT NULL ORDER BY last_price, created_at LIMIT 1`, [variantId])).rows[0];
+    `SELECT id, last_price, qty_approx FROM own_urls WHERE variant_id=$1 AND active AND last_status='ok' AND last_price IS NOT NULL ORDER BY last_price, created_at LIMIT 1`, [variantId])).rows[0];
   if (!v || !best) return { price: v?.price ?? null, changed: false };
   const changed = v.price === null || !new Decimal(v.price).eq(best.last_price);
   await tx(db, async (c) => {
-    await c.query(`UPDATE product_variants SET price=$2, price_source='url', price_checked_at=now(), updated_at=CASE WHEN $3 THEN now() ELSE updated_at END WHERE id=$1`, [variantId, new Decimal(best.last_price).toString(), changed]);
+    await c.query(`UPDATE product_variants SET price=$2, price_source='url', price_approx=$4, price_checked_at=now(), updated_at=CASE WHEN $3 THEN now() ELSE updated_at END WHERE id=$1`, [variantId, new Decimal(best.last_price).toString(), changed, !!best.qty_approx]);
     if (changed) await c.query(`INSERT INTO own_price_history(org_id,variant_id,price,source,own_url_id) VALUES ($1,$2,$3,'url',$4)`, [v.org_id, variantId, new Decimal(best.last_price).toString(), ownUrlId ?? best.id]);
   });
   return { price: new Decimal(best.last_price).toString(), changed };
@@ -90,7 +92,7 @@ export async function runOwnCheck(db: Pool, ownUrlId: string, opts: OwnCheckOpti
     if (!ex.variants.length) return fail('Sayfada gramaj seçenekleri var ama hiçbirinde fiyat yok.', res.status);
     const pick = pickRagyuVariant(ex.variants, { qty: o.pack_qty, unit: o.pack_unit });
     if (!pick) return fail(`Gramaj seçeneklerinin hiçbiri ölçülemedi (${ex.variants.map((v) => v.name).join(', ')}); bu ürün için fiyat okunamıyor, eski fiyat korunuyor.`, res.status);
-    ex = { ...ex, salePrice: pick.price, packQty: pick.qty, packUnit: pick.unit, inStock: pick.inStock, qtyApprox: pick.approx };
+    ex = { ...ex, salePrice: pick.price, packQty: pick.qty, packUnit: pick.unit, inStock: pick.inStock, qtyApprox: pick.approx, qtyRange: pick.range };
     groupNote = `sayfadaki "${pick.name}" seçeneği okundu`;
   }
   const page = ex.salePrice ? new Decimal(ex.salePrice) : null;
@@ -100,25 +102,43 @@ export async function runOwnCheck(db: Pool, ownUrlId: string, opts: OwnCheckOpti
   const conv = toVariantPrice(page, { qty: ex.packQty, unit: ex.packUnit }, { qty: o.pack_qty, unit: o.pack_unit });
   if (groupNote) conv.note = conv.note ? `${groupNote}; ${conv.note}` : groupNote;
   const common = [o.id, ex.title, page.toString(), ex.packQty ?? null, ex.packUnit ?? null, ex.inStock];
-  // Sıçrama koruması: mevcut fiyata göre eşiği aşan değişiklik otomatik uygulanmaz, onay bekler.
+  // Aralıklı gramaj ("450-650 gr", adet fiyatı): paket fiyatı aralığın iki ucundan da hesaplanır; asıl değer orta değerdir ve TAHMİNİ'dir.
+  const approx = !!ex.qtyApprox && !!ex.qtyRange;
+  let priceMin: Decimal | null = null, priceMax: Decimal | null = null;
+  if (approx) {
+    const unit = ex.packUnit!;
+    priceMin = toVariantPrice(page, { qty: ex.qtyRange!.max, unit }, { qty: o.pack_qty, unit: o.pack_unit }).price;   // ağır adet → düşük kg fiyatı
+    priceMax = toVariantPrice(page, { qty: ex.qtyRange!.min, unit }, { qty: o.pack_qty, unit: o.pack_unit }).price;
+    conv.note = `aralıklı gramaj (${ex.qtyRange!.label}), fiyat bir adedin fiyatı: kg fiyatı orta değerden tahmin edildi (${priceMin}–${priceMax} TL/kg aralığı)${conv.note ? `; ${conv.note}` : ''}`;
+  }
   const cur = o.variant_price ? new Decimal(o.variant_price) : null;
-  // Gramaj aralıktan tahmin edildiyse (ör. "400-450g") fiyat otomatik uygulanmaz; %5'ten fazla fark varsa onaya düşer.
-  const jumpLimit = ex.qtyApprox ? new Decimal('0.05') : OWN_JUMP_THRESHOLD();
-  if (cur && cur.gt(0) && conv.price.minus(cur).abs().div(cur).gte(jumpLimit)) {
-    const msg = `${ex.qtyApprox ? 'Tahmini gramajlı fiyat' : 'Fiyat sıçraması'}: ${round2(cur)} → ${conv.price} TL (eşik %${jumpLimit.mul(100)}${conv.note ? `; ${conv.note}` : ''}). Onaylanana kadar eski fiyat korunuyor.`;
+  // Sıçrama koruması: eşiği aşan değişiklik otomatik uygulanmaz, onay bekler. Aralıklı gramajda mevcut fiyat aralığın (±%15 pay) içindeyse
+  // fark ağırlık belirsizliğidir, alarm sayılmaz; aralığın dışındaysa gerçek bir fark olabilir ve onaya düşer.
+  const jump = approx
+    ? !!cur && cur.gt(0) && (cur.lt(priceMin!.mul('0.85')) || cur.gt(priceMax!.mul('1.15')))
+    : !!cur && cur.gt(0) && conv.price.minus(cur).abs().div(cur).gte(OWN_JUMP_THRESHOLD());
+  const apx = [approx, priceMin?.toString() ?? null, priceMax?.toString() ?? null, approx ? ex.qtyRange!.label : null];
+  if (jump && cur) {
+    const msg = approx
+      ? `Tahmini kg fiyatı (${conv.price} TL, aralık ${priceMin}–${priceMax}) mevcut fiyattan (${round2(cur)}) belirgin farklı: ${ex.qtyRange!.label} aralıklı gramaj, fiyat bir adedin fiyatı. Onaylanana kadar eski fiyat korunuyor.`
+      : `Fiyat sıçraması: ${round2(cur)} → ${conv.price} TL (eşik %${OWN_JUMP_THRESHOLD().mul(100)}). Onaylanana kadar eski fiyat korunuyor.`;
     await db.query(
       `UPDATE own_urls SET page_title=$2, page_price=$3, page_qty=$4, page_unit=$5, in_stock=$6, last_status='review', last_error=$7, pending_price=$8, last_checked_at=now(),
-              last_success_at=now(), consecutive_failures=0, next_check_at=now() + ($9 || ' minutes')::interval WHERE id=$1`, [...common, msg, conv.price.toString(), interval]);
+              last_success_at=now(), consecutive_failures=0, next_check_at=now() + ($9 || ' minutes')::interval,
+              qty_approx=$10, price_min=$11, price_max=$12, page_qty_label=$13 WHERE id=$1`, [...common, msg, conv.price.toString(), interval, ...apx]);
     await alert(db, o.org_id, 'own_price_jump', o.id, `Ragyu ${o.sku}: ${msg}`);
     await resolve(db, 'own_price_failing', o.id);
-    return { id: o.id, status: 'review', message: msg, checkedAt: at.toISOString(), pagePrice: page.toString(), variantPrice: conv.price.toString(), applied: false, qtyNote: conv.note ?? undefined, httpStatus: res.status };
+    return { id: o.id, status: 'review', message: msg, checkedAt: at.toISOString(), pagePrice: page.toString(), variantPrice: conv.price.toString(), applied: false, qtyNote: conv.note ?? undefined, httpStatus: res.status,
+      qtyApprox: approx, priceMin: priceMin?.toString(), priceMax: priceMax?.toString() };
   }
   await db.query(
     `UPDATE own_urls SET page_title=$2, page_price=$3, page_qty=$4, page_unit=$5, in_stock=$6, last_status='ok', last_error=NULL, pending_price=NULL, last_price=$7, last_checked_at=now(),
-            last_success_at=now(), consecutive_failures=0, next_check_at=now() + ($8 || ' minutes')::interval WHERE id=$1`, [...common, conv.price.toString(), interval]);
+            last_success_at=now(), consecutive_failures=0, next_check_at=now() + ($8 || ' minutes')::interval,
+            qty_approx=$9, price_min=$10, price_max=$11, page_qty_label=$12 WHERE id=$1`, [...common, conv.price.toString(), interval, ...apx]);
   await resolve(db, 'own_price_failing', o.id); await resolve(db, 'own_price_jump', o.id);
   const ap = await applyOwnPrice(db, o.variant_id, o.id);
-  return { id: o.id, status: 'ok', checkedAt: at.toISOString(), pagePrice: page.toString(), variantPrice: conv.price.toString(), applied: true, priceChanged: ap.changed, qtyNote: conv.note ?? undefined, httpStatus: res.status };
+  return { id: o.id, status: 'ok', checkedAt: at.toISOString(), pagePrice: page.toString(), variantPrice: conv.price.toString(), applied: true, priceChanged: ap.changed, qtyNote: conv.note ?? undefined, httpStatus: res.status,
+    qtyApprox: approx, priceMin: priceMin?.toString(), priceMax: priceMax?.toString() };
 }
 
 /** Sıçrama nedeniyle bekleyen fiyatı onaylar ve uygular. */
@@ -177,8 +197,10 @@ export async function importOwnUrls(db: Pool, orgId: string, rows: OwnUrlImportR
 /** Toplu okuma bu süreden uzun "çalışıyor" görünürse (işçi kapanmış olabilir) takılı sayılır ve bitirilir. */
 const BULK_STALE_MINUTES = 60;
 export interface OwnBulkStatus {
-  runId: string; status: 'running' | 'done'; total: number; done: number; ok: number; review: number; error: number; pending: number;
+  runId: string; status: 'running' | 'done'; total: number; done: number; ok: number; review: number; error: number; pending: number; approx: number;
   startedAt: string; finishedAt: string | null;
+  /** Okuması başarılı ama gramajı aralıktan tahmin edilen ürünler (kg fiyatı tahminidir). */
+  approxItems: { id: string; sku: string; productId: string; productName: string; label: string | null; priceMin: string | null; priceMax: string | null; price: string | null }[];
   problems: { id: string; sku: string; productId: string; productName: string; url: string; status: string; message: string | null }[];
 }
 
@@ -212,6 +234,7 @@ export async function ownBulkStatus(db: Pool, orgId: string): Promise<OwnBulkSta
     `SELECT count(*) FILTER (WHERE active AND last_checked_at >= $2)::int AS done,
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='ok')::int AS ok,
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='review')::int AS review,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='ok' AND qty_approx)::int AS approx,
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='error')::int AS error,
             count(*) FILTER (WHERE active AND (last_checked_at IS NULL OR last_checked_at < $2))::int AS pending
        FROM own_urls WHERE bulk_run_id=$1`, [run.id, run.started_at])).rows[0];
@@ -225,6 +248,11 @@ export async function ownBulkStatus(db: Pool, orgId: string): Promise<OwnBulkSta
        FROM own_urls o JOIN product_variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id
       WHERE o.bulk_run_id=$1 AND o.active AND o.last_checked_at >= $2 AND o.last_status IN ('error','review') ORDER BY o.last_status, p.name LIMIT 100`, [run.id, run.started_at])).rows
     .map((r: any) => ({ id: r.id, sku: r.sku, productId: r.product_id, productName: r.product_name, url: r.url, status: r.last_status, message: r.last_error }));
-  return { runId: run.id, status, total: run.total, done: c.done, ok: c.ok, review: c.review, error: c.error, pending: c.pending,
+  const approxItems = (await db.query(
+    `SELECT o.id, v.sku, p.id AS product_id, p.name AS product_name, o.page_qty_label, o.price_min, o.price_max, o.last_price
+       FROM own_urls o JOIN product_variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id
+      WHERE o.bulk_run_id=$1 AND o.active AND o.last_checked_at >= $2 AND o.last_status='ok' AND o.qty_approx ORDER BY p.name LIMIT 100`, [run.id, run.started_at])).rows
+    .map((r: any) => ({ id: r.id, sku: r.sku, productId: r.product_id, productName: r.product_name, label: r.page_qty_label, priceMin: r.price_min, priceMax: r.price_max, price: r.last_price }));
+  return { runId: run.id, status, approxItems, total: run.total, done: c.done, ok: c.ok, review: c.review, approx: c.approx, error: c.error, pending: c.pending,
     startedAt: new Date(run.started_at).toISOString(), finishedAt: finishedAt ? new Date(finishedAt).toISOString() : null, problems };
 }

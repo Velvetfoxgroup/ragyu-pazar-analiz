@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { Modal, Err } from '@/components/ui';
-import { dt } from '@/lib/format';
+import { dt, tl } from '@/lib/format';
 
 /** Tüm Ragyu ürün sayfalarını şimdi okutur; okuma işçide sırayla yapılır, burada ilerleme ve sonuç özeti izlenir. */
 function Panel({ onDone }: { onDone?: () => void }) {
@@ -27,8 +27,9 @@ function Panel({ onDone }: { onDone?: () => void }) {
     {run && <div style={{ margin: '12px 0' }}>
       <div className="row" style={{ justifyContent: 'space-between' }}><b>{running ? 'Okunuyor…' : 'Son toplu okuma tamamlandı'}</b><span className="sub">{run.done} / {run.total} sayfa · {pct}%</span></div>
       <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%`, background: 'var(--good)' }} /></div>
-      <div className="row" style={{ marginTop: 8 }}><span className="badge b-good">{run.ok} başarılı</span>{run.review > 0 && <span className="badge b-warn">{run.review} onay bekliyor (fiyat sıçraması)</span>}<span className={`badge ${run.error ? 'b-bad' : ''}`}>{run.error} hatalı</span>{running && <span className="badge">{run.pending} bekliyor</span>}</div>
+      <div className="row" style={{ marginTop: 8 }}><span className="badge b-good">{run.ok} başarılı</span>{run.approx > 0 && <span className="badge b-warn" title="Aralıklı gramajlı ürünler: fiyat bir adedin fiyatı, kg fiyatı tahmindir">{run.approx} tahmini gramajlı</span>}{run.review > 0 && <span className="badge b-warn">{run.review} onay bekliyor (fiyat sıçraması)</span>}<span className={`badge ${run.error ? 'b-bad' : ''}`}>{run.error} hatalı</span>{running && <span className="badge">{run.pending} bekliyor</span>}</div>
       <div className="sub" style={{ marginTop: 6 }}>Başlangıç: {dt(run.startedAt)}{run.finishedAt ? ` · Bitiş: ${dt(run.finishedAt)}` : ''}</div>
+      {run.approxItems?.length > 0 && <div className="tw" style={{ marginTop: 8 }}><div className="sub">Tahmini gramajlı ürünler (fiyat bir adedin fiyatı; kg fiyatı orta ağırlıktan tahmin edildi):</div><table><thead><tr><th>Ürün</th><th>Gramaj</th><th className="r">Tahmini TL/kg</th><th className="r">Aralık</th></tr></thead><tbody>{run.approxItems.map((p: any) => <tr key={p.id}><td><Link href={`/urunler/${p.productId}`}>{p.productName}</Link><div className="sub">{p.sku}</div></td><td>{p.label}</td><td className="r">{tl(p.price)}</td><td className="r">{tl(p.priceMin)}–{tl(p.priceMax)}</td></tr>)}</tbody></table></div>}
       {run.problems.length > 0 && <div className="tw" style={{ marginTop: 8 }}><table><thead><tr><th>Ürün</th><th>Durum</th><th>Açıklama</th></tr></thead><tbody>{run.problems.map((p: any) => <tr key={p.id}><td><Link href={`/urunler/${p.productId}`}>{p.productName}</Link><div className="sub">{p.sku}</div></td><td>{p.status === 'error' ? 'Hata' : 'Onay bekliyor'}</td><td>{p.message}</td></tr>)}</tbody></table></div>}
     </div>}
     <div className="row"><button className="btn pri" disabled={busy || running} onClick={start}>{running ? 'Okuma sürüyor…' : run ? 'Tekrar oku' : 'Tüm Ragyu sayfalarını şimdi oku'}</button></div>

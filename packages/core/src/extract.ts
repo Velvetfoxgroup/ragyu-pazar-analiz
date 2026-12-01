@@ -18,9 +18,11 @@ export interface Extracted {
   variants?: ExtractedVariant[];
   /** Gramaj bir aralıktan (ör. 400-450 g) orta değerle tahmin edildi. */
   qtyApprox?: boolean;
+  /** Aralıklı gramajın sınırları (qtyApprox true iken): packQty orta değerdir. */
+  qtyRange?: { min: string; max: string; label: string };
 }
 
-export interface ExtractedVariant { name: string; sku: string | null; price: string; qty: string | null; unit: Unit | null; approx: boolean; inStock: boolean | null }
+export interface ExtractedVariant { name: string; sku: string | null; price: string; qty: string | null; unit: Unit | null; approx: boolean; inStock: boolean | null; range?: { min: string; max: string; label: string } }
 
 export interface ExtractConfig {
   selectors?: { title?: string; price?: string; listPrice?: string; stock?: string; qty?: string; campaign?: string; shipping?: string; brand?: string };
