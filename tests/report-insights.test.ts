@@ -20,3 +20,22 @@ describe('buildComparisonModel', () => {
     expect(m.avgDiffPct).toBeNull(); expect(m.insights[0]).toContain('hesaplanamadı');
   });
 });
+
+import { buildOverviewInsights, healthIssueCount } from '../apps/web/src/lib/report-insights';
+describe('buildOverviewInsights', () => {
+  const inv = { products: 50, sources: 4, trackedUrls: 80, approvedLinks: 70 };
+  const health0 = { pendingLinks: 0, failedUrls: 0, ownUrls: 50, ownFailed: 0, ownReview: 0, staleSources: [], approxProducts: 0, noOfferProducts: 0 };
+  it('sorunsuz ve hareketsiz durumda sade yorum üretir', () => {
+    const m = buildComparisonModel([row('A', 'Dana', 'cheapest', '80', '100', '90', '-20')]);
+    const t = buildOverviewInsights(m, { inventory: inv, movers: { windowDays: 7, changed: 0, up: 0, down: 0, sources: [] }, health: health0 }).join(' ');
+    expect(t).toContain('50 Ragyu ürünü'); expect(t).toContain('fiyat değişikliği tespit edilmedi'); expect(t).toContain('Veri sağlığı: bekleyen eşleşme, okunamayan sayfa veya eski kaynak yok');
+    expect(healthIssueCount(health0)).toBe(0);
+  });
+  it('sorunları ve fiyat hareketlerini sayılarla anlatır', () => {
+    const m = buildComparisonModel([]);
+    const h = { ...health0, pendingLinks: 3, failedUrls: 2, staleSources: ['Migros'], approxProducts: 4 };
+    const t = buildOverviewInsights(m, { inventory: inv, movers: { windowDays: 7, changed: 9, up: 6, down: 3, sources: [{ name: 'Migros', changed: 5, up: 4, down: 1 }, { name: 'A101', changed: 4, up: 2, down: 2 }] }, health: h }).join(' ');
+    expect(t).toContain('9 fiyat değişikliği'); expect(t).toContain('zam yönünde'); expect(t).toContain('3 eşleşme onay bekliyor'); expect(t).toContain('Migros'); expect(t).toContain('4 üründe kg fiyatı');
+    expect(healthIssueCount(h)).toBe(6);
+  });
+});

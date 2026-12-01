@@ -38,7 +38,7 @@ export default function Page() {
     <header className="rk-hd"><div><img src="/ragyu-logo.png" alt="Ragyu Kasap+" width={170} height={33} /><h1>{def.title}</h1><div className="sub">Rakip fiyat ve pazar analizi · TL/kg bazında karşılaştırma</div></div>
       <div className="rk-meta"><div>Rapor tarihi: <b>{dt(new Date())}</b></div><div>Veri geçerlilik anı: {dt(meta.asOf)}</div><div>Hazırlayan: {state.me.displayName}</div></div></header>
     <div className="rk-filters"><b>Filtreler:</b> {filters.join(' · ')}</div>
-    <def.View rows={rows} />
+    <def.View rows={rows} data={state.data} />
     {def.Table && <def.Table rows={rows} />}
     <div className="rk-foot"><b>Hesap kuralı:</b> {meta.formula}</div>
   </div>;

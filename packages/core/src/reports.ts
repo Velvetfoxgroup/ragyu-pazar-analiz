@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import Decimal from 'decimal.js';
 import ExcelJS from 'exceljs';
 import { toBase } from './units';
+import { priceChanges } from './price-changes';
 
 export interface ReportFilters {
   asOf?: Date;
@@ -234,6 +235,33 @@ export async function periodChange(db: Pool, orgId: string, f: ReportFilters, fr
       minStart: prevRow?.stats.min ?? null, minEnd: r.stats.min, changes };
   }).filter((r) => r.changes.length);
   return { meta: { ...b.meta, from: from.toISOString(), to: to.toISOString() }, rows };
+}
+
+/**
+ * Genel özet raporu: tek sayfada yönetim görünümü. Konum verisi comparison() satırlarından (süzgeçlere uyar), diğer bölümler kuruluşun tamamından hesaplanır:
+ * envanter, son 7 günde rakiplerin fiyat değişimi (priceChanges ile aynı tanım) ve veri sağlığı sayaçları.
+ */
+export async function overview(db: Pool, orgId: string, f: ReportFilters = {}) {
+  const cmp = await comparison(db, orgId, f);
+  const q = async (sql: string) => Number((await db.query(sql, [orgId])).rows[0].n);
+  const [activeSources, trackedUrls, approvedLinks, pendingLinks, failedUrls, ownFailed, ownReview, ownUrls] = await Promise.all([
+    q(`SELECT count(DISTINCT t.source_id) n FROM tracked_urls t JOIN sources s ON s.id=t.source_id WHERE t.org_id=$1 AND t.active AND s.active`),
+    q(`SELECT count(*) n FROM tracked_urls WHERE org_id=$1 AND active`),
+    q(`SELECT count(*) n FROM product_links WHERE org_id=$1 AND status='approved'`),
+    q(`SELECT count(*) n FROM product_links WHERE org_id=$1 AND status IN ('review','suggested')`),
+    q(`SELECT count(*) n FROM tracked_urls WHERE org_id=$1 AND active AND last_status='error'`),
+    q(`SELECT count(*) n FROM own_urls WHERE org_id=$1 AND active AND last_status='error'`),
+    q(`SELECT count(*) n FROM own_urls WHERE org_id=$1 AND active AND last_status='review'`),
+    q(`SELECT count(*) n FROM own_urls WHERE org_id=$1 AND active`),
+  ]);
+  const src = (await db.query(`SELECT name, last_success_at, stale_after_hours FROM sources WHERE org_id=$1 AND active ORDER BY name`, [orgId])).rows;
+  const stale = src.filter((s) => !s.last_success_at || Date.now() - new Date(s.last_success_at).getTime() > s.stale_after_hours * 3600_000).map((s) => s.name as string);
+  const pc = await priceChanges(db, orgId, { windowHours: 168, maxPerSource: 0, scanLimit: 0 });
+  const movers = { windowDays: 7, changed: pc.totals.changed, up: pc.totals.up, down: pc.totals.down,
+    sources: pc.sources.filter((s) => s.changed > 0).map((s) => ({ name: s.name, changed: s.changed, up: s.up, down: s.down })) };
+  const health = { pendingLinks, failedUrls, ownUrls, ownFailed, ownReview, staleSources: stale, approxProducts: cmp.rows.filter((r) => r.ownPriceApprox).length,
+    noOfferProducts: cmp.rows.filter((r) => r.position.key === 'none').length };
+  return { meta: cmp.meta, rows: cmp.rows, inventory: { products: cmp.rows.length, sources: activeSources, trackedUrls, approvedLinks }, movers, health };
 }
 
 export async function dashboard(db: Pool, orgId: string, f: ReportFilters = {}) {

@@ -54,6 +54,18 @@ export function GroupedBars({ rows, series, format }: { rows: { label: string; v
   </div>;
 }
 
+/** Her satırda iki sayının yan yana çubuğu (ör. rakip başına zam / indirim adedi). */
+export function SplitBars({ rows, a, b }: { rows: { label: string; a: number; b: number }[]; a: { name: string; color: string }; b: { name: string; color: string } }) {
+  const max = Math.max(1, ...rows.map((r) => r.a + r.b));
+  return <div>
+    <div className="rk-legend"><span><i style={{ background: a.color }} />{a.name}</span><span><i style={{ background: b.color }} />{b.name}</span></div>
+    <div className="rk-rows">{rows.map((r) => <div className="rk-row" key={r.label}>
+      <div className="rk-lab" title={r.label}>{r.label}</div>
+      <div className="rk-plot"><i className="rk-b" style={{ left: 0, width: `${(r.a / max) * 100}%`, background: a.color }} /><i className="rk-b" style={{ left: `${(r.a / max) * 100}%`, width: `${(r.b / max) * 100}%`, background: b.color }} /></div>
+      <div className="rk-val">{r.a}/{r.b}</div></div>)}</div>
+  </div>;
+}
+
 export function Insights({ items }: { items: string[] }) {
   return <section className="rk-card rk-insights"><h3>Özet yorum</h3><ul>{items.map((s, i) => <li key={i}>{s}</li>)}</ul><div className="sub">Yorumlar rapordaki verilerden kurallarla otomatik üretilir.</div></section>;
 }
@@ -80,6 +92,7 @@ export const REPORT_KIT_CSS = `
 .rk-g{display:flex;align-items:center;gap:6px;height:11px}.rk-bg{position:static;display:block;height:8px;border-radius:2px;min-width:2px}.rk-g span{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .rk-val{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .rk-insights ul{margin:6px 0 8px;padding-left:20px}.rk-insights li{margin:4px 0}
+.rk-health{display:flex;flex-direction:column}.rk-hrow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:13px}.rk-hrow:last-child{border-bottom:0}.rk-hrow small{color:var(--muted);margin-left:6px}.rk-hrow b{font-size:16px;font-variant-numeric:tabular-nums}
 .rk-none{color:var(--muted);font-size:13px;padding:10px 0}
 @media(max-width:900px){.rk-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rk-charts{grid-template-columns:1fr}.rk-row{grid-template-columns:minmax(90px,40%) 1fr 56px}}
 `;

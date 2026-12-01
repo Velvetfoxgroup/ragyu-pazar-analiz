@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Param, Query, Req, Res } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { ReportFilters, comparison, cheapest, sellerCompare, summary, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, XlsxCol, POSITION_LABEL } from '@ragyu/core';
+import { ReportFilters, comparison, cheapest, sellerCompare, summary, overview, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, XlsxCol, POSITION_LABEL } from '@ragyu/core';
 import { DB, COOKIE, CurrentUser, AuthUser, httpErr, auditFrom } from './infra';
 import { ReportPdfService, PDF_REPORTS } from './report-pdf';
 
@@ -42,6 +42,7 @@ export class ReportsController {
       res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${this.pdf.filenameFor(name)}"`, 'Cache-Control': 'no-store' }); return res.send(buf);
     }
     const f = parseFilters(q); const xlsx = q.format === 'xlsx';
+    if (name === 'overview') { if (xlsx) throw httpErr(400, 'Genel özet raporu için Excel çıktısı yok; PDF indirebilirsiniz.', 'xlsx_unsupported'); return res.json(await overview(this.db, u.orgId, f)); }
     const send = async (title: string, meta: any, cols: XlsxCol[], rows: any[], json: any) => {
       if (!xlsx) return res.json(json);
       const buf = await toXlsx(title, metaLines(meta), cols, rows);
