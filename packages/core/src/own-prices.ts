@@ -68,7 +68,7 @@ export async function runOwnCheck(db: Pool, ownUrlId: string, opts: OwnCheckOpti
   const fail = async (message: string, httpStatus?: number): Promise<OwnCheckResult> => {
     const failures = (o.consecutive_failures ?? 0) + 1;
     const backoff = Math.min(OWN_CHECK_MINUTES(), 15 * 2 ** Math.min(failures - 1, 6));
-    await db.query(`UPDATE own_urls SET last_status='error', last_error=$2, consecutive_failures=$3, next_check_at=now() + ($4 || ' minutes')::interval WHERE id=$1`, [o.id, message, failures, String(backoff)]);
+    await db.query(`UPDATE own_urls SET last_status='error', last_error=$2, consecutive_failures=$3, last_checked_at=now(), next_check_at=now() + ($4 || ' minutes')::interval WHERE id=$1`, [o.id, message, failures, String(backoff)]);
     await alert(db, o.org_id, 'own_price_failing', o.id, `Ragyu sitesinden fiyat okunamadı (${o.sku}): ${message} Eski fiyat korunuyor.`, failures >= 3 ? 'critical' : 'warning');
     return { id: o.id, status: 'error', error: message, checkedAt: at.toISOString(), httpStatus, applied: false };
   };
@@ -94,14 +94,14 @@ export async function runOwnCheck(db: Pool, ownUrlId: string, opts: OwnCheckOpti
   if (cur && cur.gt(0) && conv.price.minus(cur).abs().div(cur).gt(OWN_JUMP_THRESHOLD())) {
     const msg = `Fiyat sıçraması: ${round2(cur)} → ${conv.price} TL (eşik %${OWN_JUMP_THRESHOLD().mul(100)}). Onaylanana kadar eski fiyat korunuyor.`;
     await db.query(
-      `UPDATE own_urls SET page_title=$2, page_price=$3, page_qty=$4, page_unit=$5, in_stock=$6, last_status='review', last_error=$7, pending_price=$8,
+      `UPDATE own_urls SET page_title=$2, page_price=$3, page_qty=$4, page_unit=$5, in_stock=$6, last_status='review', last_error=$7, pending_price=$8, last_checked_at=now(),
               last_success_at=now(), consecutive_failures=0, next_check_at=now() + ($9 || ' minutes')::interval WHERE id=$1`, [...common, msg, conv.price.toString(), interval]);
     await alert(db, o.org_id, 'own_price_jump', o.id, `Ragyu ${o.sku}: ${msg}`);
     await resolve(db, 'own_price_failing', o.id);
     return { id: o.id, status: 'review', message: msg, checkedAt: at.toISOString(), pagePrice: page.toString(), variantPrice: conv.price.toString(), applied: false, qtyNote: conv.note ?? undefined, httpStatus: res.status };
   }
   await db.query(
-    `UPDATE own_urls SET page_title=$2, page_price=$3, page_qty=$4, page_unit=$5, in_stock=$6, last_status='ok', last_error=NULL, pending_price=NULL, last_price=$7,
+    `UPDATE own_urls SET page_title=$2, page_price=$3, page_qty=$4, page_unit=$5, in_stock=$6, last_status='ok', last_error=NULL, pending_price=NULL, last_price=$7, last_checked_at=now(),
             last_success_at=now(), consecutive_failures=0, next_check_at=now() + ($8 || ' minutes')::interval WHERE id=$1`, [...common, conv.price.toString(), interval]);
   await resolve(db, 'own_price_failing', o.id); await resolve(db, 'own_price_jump', o.id);
   const ap = await applyOwnPrice(db, o.variant_id, o.id);
@@ -159,4 +159,59 @@ export async function importOwnUrls(db: Pool, orgId: string, rows: OwnUrlImportR
     } catch (e: any) { out.errors.push({ row: rowNo, message: e.message }); }
   }
   return out;
+}
+
+/** Toplu okuma bu süreden uzun "çalışıyor" görünürse (işçi kapanmış olabilir) takılı sayılır ve bitirilir. */
+const BULK_STALE_MINUTES = 60;
+export interface OwnBulkStatus {
+  runId: string; status: 'running' | 'done'; total: number; done: number; ok: number; review: number; error: number; pending: number;
+  startedAt: string; finishedAt: string | null;
+  problems: { id: string; sku: string; productId: string; productName: string; url: string; status: string; message: string | null }[];
+}
+
+/**
+ * Tüm aktif Ragyu adreslerini şimdi okumaya sıraya koyar. Okumayı işçi yapar: tek tek, aralarında OWN_REQUEST_GAP_MS bekleyerek
+ * (sunucuya yük bindirmez). Zaten çalışan bir toplu okuma varsa yenisini başlatmaz, onu döndürür.
+ */
+export async function startOwnBulkCheck(db: Pool, orgId: string, userId?: string | null): Promise<{ started: boolean; status: OwnBulkStatus }> {
+  await db.query(`UPDATE own_bulk_runs SET status='done', finished_at=now() WHERE org_id=$1 AND status='running' AND started_at < now() - ($2 || ' minutes')::interval`, [orgId, String(BULK_STALE_MINUTES)]);
+  const cur = await ownBulkStatus(db, orgId);
+  if (cur && cur.status === 'running') return { started: false, status: cur };
+  const total = (await db.query('SELECT count(*)::int AS n FROM own_urls WHERE org_id=$1 AND active', [orgId])).rows[0].n as number;
+  if (!total) throw new Error('Okunacak aktif Ragyu sayfası yok. Önce Ragyu ürün adreslerini içe aktarın.');
+  let runId: string;
+  try {
+    runId = (await db.query('INSERT INTO own_bulk_runs(org_id,total,created_by) VALUES ($1,$2,$3) RETURNING id', [orgId, total, userId ?? null])).rows[0].id;
+  } catch (e: any) {
+    if (e.code === '23505') { const again = await ownBulkStatus(db, orgId); if (again) return { started: false, status: again }; }   // eşzamanlı ikinci tıklama
+    throw e;
+  }
+  const upd = await db.query(`UPDATE own_urls SET bulk_run_id=$2, next_check_at=now() WHERE org_id=$1 AND active`, [orgId, runId]);
+  await db.query('UPDATE own_bulk_runs SET total=$2 WHERE id=$1', [runId, upd.rowCount]);
+  return { started: true, status: (await ownBulkStatus(db, orgId))! };
+}
+
+/** Son toplu okumanın ilerleme ve sonuç özeti (hiç yapılmamışsa null). Bittiğini fark ederse kaydı kapatır. */
+export async function ownBulkStatus(db: Pool, orgId: string): Promise<OwnBulkStatus | null> {
+  const run = (await db.query('SELECT * FROM own_bulk_runs WHERE org_id=$1 ORDER BY started_at DESC LIMIT 1', [orgId])).rows[0];
+  if (!run) return null;
+  const c = (await db.query(
+    `SELECT count(*) FILTER (WHERE active AND last_checked_at >= $2)::int AS done,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='ok')::int AS ok,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='review')::int AS review,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='error')::int AS error,
+            count(*) FILTER (WHERE active AND (last_checked_at IS NULL OR last_checked_at < $2))::int AS pending
+       FROM own_urls WHERE bulk_run_id=$1`, [run.id, run.started_at])).rows[0];
+  let status: 'running' | 'done' = run.status; let finishedAt: Date | null = run.finished_at;
+  if (status === 'running' && c.pending === 0) {
+    finishedAt = (await db.query(`UPDATE own_bulk_runs SET status='done', finished_at=now() WHERE id=$1 AND status='running' RETURNING finished_at`, [run.id])).rows[0]?.finished_at ?? new Date();
+    status = 'done';
+  }
+  const problems = (await db.query(
+    `SELECT o.id, v.sku, p.id AS product_id, p.name AS product_name, o.url, o.last_status, o.last_error
+       FROM own_urls o JOIN product_variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id
+      WHERE o.bulk_run_id=$1 AND o.active AND o.last_checked_at >= $2 AND o.last_status IN ('error','review') ORDER BY o.last_status, p.name LIMIT 100`, [run.id, run.started_at])).rows
+    .map((r: any) => ({ id: r.id, sku: r.sku, productId: r.product_id, productName: r.product_name, url: r.url, status: r.last_status, message: r.last_error }));
+  return { runId: run.id, status, total: run.total, done: c.done, ok: c.ok, review: c.review, error: c.error, pending: c.pending,
+    startedAt: new Date(run.started_at).toISOString(), finishedAt: finishedAt ? new Date(finishedAt).toISOString() : null, problems };
 }

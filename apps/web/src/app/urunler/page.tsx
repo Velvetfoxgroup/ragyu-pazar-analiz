@@ -9,6 +9,7 @@ import { tl, pct, pack, dt } from '@/lib/format';
 import { ProductEditPanel } from '@/components/product-edit-panel';
 import { BulkEditModal } from '@/components/bulk-edit-modal';
 import { PackImportModal } from '@/components/pack-import-modal';
+import { OwnBulkCheckButton } from '@/components/own-bulk-check';
 
 const POS = ['most_expensive', 'above_avg', 'avg', 'below_avg', 'same', 'cheapest', 'none'];
 
@@ -47,6 +48,7 @@ function Inner() {
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={unm} onChange={(e) => { setUnm(e.target.checked); setPage(1); }} /> Yalnızca onaylı eşleşmesi olmayanlar</label>
         {can(me, 'catalog:write') && <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={packIssue} onChange={(e) => { setPackIssue(e.target.checked); setPage(1); }} /> Yalnızca gramajı şüpheli olanlar{data?.packIssueCount ? <span className="badge b-warn">{data.packIssueCount}</span> : null}</label>}
         <div style={{ marginLeft: 'auto' }} className="row">
+          {can(me, 'source:manage') && <OwnBulkCheckButton onDone={() => reload()} />}
           {can(me, 'catalog:write') && <button className="btn" onClick={() => setPackImp(true)}>Gramaj dosyası yükle</button>}
           <a className="btn" href={downloadUrl('/reports/comparison', { q, category: cat, stock, includeShipping: ship ? '1' : '', format: 'xlsx' })}>{t('common.excel')}</a>
           <button className="btn" onClick={() => setView(view === 'table' ? 'card' : 'table')}>{view === 'table' ? 'Kart görünümü' : 'Tablo görünümü'}</button>
