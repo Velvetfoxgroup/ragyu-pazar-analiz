@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { parse as parseCsv } from 'csv-parse/sync';
 import { z } from 'zod';
 import type { Pool } from 'pg';
-import { validateUrlSyntax, UrlBlockedError, runOwnCheck, acceptPendingOwnPrice, importOwnUrls, applyOwnPrice, ownDomains } from '@ragyu/core';
+import { validateUrlSyntax, UrlBlockedError, runOwnCheck, acceptPendingOwnPrice, importOwnUrls, applyOwnPrice, ownDomains, startOwnBulkCheck, ownBulkStatus } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom } from './infra';
 
 function checkUrl(raw: string): URL {
@@ -63,6 +63,21 @@ export class OwnPricesController {
     if (b.note !== undefined) await this.db.query('UPDATE own_urls SET note=$2 WHERE id=$1', [id, b.note]);
     if (b.extraction) { await this.db.query('UPDATE own_urls SET extraction=$2 WHERE id=$1', [id, JSON.stringify(b.extraction)]); await auditFrom(this.db, u, 'own_url.extraction_changed', 'own_url', id, { extraction: b.extraction }); }
     return { ok: true };
+  }
+
+  /** Tüm aktif Ragyu sayfalarını şimdi okumaya sıraya koyar (yalnızca yönetici). Okumayı işçi sırayla ve araya bekleme koyarak yapar. */
+  @Perm('source:manage') @Post('own-urls/check-all')
+  async checkAll(@CurrentUser() u: AuthUser) {
+    let r;
+    try { r = await startOwnBulkCheck(this.db, u.orgId, u.id); } catch (e: any) { throw httpErr(400, e.message, 'nothing_to_check'); }
+    if (r.started) await auditFrom(this.db, u, 'own_url.check_all', 'own_bulk_run', r.status.runId, { total: r.status.total });
+    return r;
+  }
+
+  /** Son toplu okumanın ilerleme ve sonuç özeti. */
+  @Get('own-urls/check-all/status')
+  async checkAllStatus(@CurrentUser() u: AuthUser) {
+    return { run: await ownBulkStatus(this.db, u.orgId), intervalMs: Number(process.env.OWN_REQUEST_GAP_MS ?? 2000) };
   }
 
   @Perm('check:run') @Post('own-urls/:id/check-now')

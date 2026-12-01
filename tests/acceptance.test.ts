@@ -750,4 +750,23 @@ describe('Ragyu fiyatı kendi sitesinden (ragyu.com.tr URL’leri)', () => {
     expect((await claimDueOwn(db, 10)).length).toBeGreaterThan(0);
     expect(await claimDueOwn(db, 10)).toHaveLength(0);
   });
+
+  it('toplu "şimdi oku": yalnızca yönetici; çift basılınca ikinci iş çıkmaz; ilerleme ve sonuç özeti', async () => {
+    const { claimDueOwn, runOwnCheck } = await import('@ragyu/core'); const db = getPool();
+    await db.query(`UPDATE own_urls SET next_check_at=now() + interval '2 hours'`);   // sıra boş: hiçbiri zamanı gelmiş değil
+    expect((await post(editor, '/api/own-urls/check-all')).status).toBe(403);
+    const a = await post(admin, '/api/own-urls/check-all');
+    expect(a.status, JSON.stringify(a.body)).toBeLessThan(300); expect(a.body.started).toBe(true);
+    expect(a.body.status).toMatchObject({ status: 'running', total: 1, done: 0, pending: 1 });
+    const b = await post(admin, '/api/own-urls/check-all');                           // çift tıklama
+    expect(b.body.started).toBe(false); expect(b.body.status.runId).toBe(a.body.status.runId);
+    expect((await db.query('SELECT count(*)::int AS n FROM own_bulk_runs')).rows[0].n).toBe(1);
+    const due = await claimDueOwn(db, 50); expect(due).toHaveLength(1);              // hepsi hemen zamanı gelmiş olarak sıraya girdi
+    const mid = (await editor.get('/api/own-urls/check-all/status')).body.run; expect(mid.status).toBe('running');
+    const r = await runOwnCheck(db, due[0].id, { fetcher: fx('hata', 503) }); expect(r.status).toBe('error');
+    const done = (await editor.get('/api/own-urls/check-all/status')).body.run;
+    expect(done).toMatchObject({ status: 'done', total: 1, done: 1, ok: 0, error: 1, pending: 0 }); expect(done.problems).toHaveLength(1);
+    const c = await post(admin, '/api/own-urls/check-all');                           // bitince yeni toplu okuma başlatılabilir
+    expect(c.body.started).toBe(true); expect(c.body.status.runId).not.toBe(a.body.status.runId);
+  });
 });

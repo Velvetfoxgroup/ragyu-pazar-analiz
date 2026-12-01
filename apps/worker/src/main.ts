@@ -26,11 +26,18 @@ async function main() {
   const ownTick = async () => {
     if (ownBusy) return; ownBusy = true;
     try {
-      const due = await claimDueOwn(db, Number(process.env.OWN_SCHEDULER_BATCH ?? 20));
-      for (const d of due) {
-        try { const r = await runOwnCheck(db, d.id); console.log(`[own] ${d.id} → ${r.status}${r.priceChanged ? ' (fiyat güncellendi)' : ''}`); }
-        catch (e: any) { console.error('[own]', d.id, e.message); }
-        await new Promise((r) => setTimeout(r, Number(process.env.OWN_REQUEST_GAP_MS ?? 2000)));
+      // Zamanı gelenler bitene kadar partiler hâlinde sürer (toplu "şimdi oku" yüzlerce adresi tek turda sıraya koyabilir).
+      for (let round = 0; round < 100; round++) {
+        const due = await claimDueOwn(db, Number(process.env.OWN_SCHEDULER_BATCH ?? 20));
+        if (!due.length) break;
+        for (const d of due) {
+          try { const r = await runOwnCheck(db, d.id); console.log(`[own] ${d.id} → ${r.status}${r.priceChanged ? ' (fiyat güncellendi)' : ''}`); }
+          catch (e: any) {
+            console.error('[own]', d.id, e.message);
+            await db.query(`UPDATE own_urls SET last_status='error', last_error=$2, last_checked_at=now() WHERE id=$1`, [d.id, `Okuma sırasında beklenmeyen hata: ${e.message}`]).catch(() => undefined);
+          }
+          await new Promise((r) => setTimeout(r, Number(process.env.OWN_REQUEST_GAP_MS ?? 2000)));
+        }
       }
     } catch (e: any) { console.error('[own-scheduler]', e.message); } finally { ownBusy = false; }
   };
