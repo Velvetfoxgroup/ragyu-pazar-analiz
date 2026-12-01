@@ -48,7 +48,10 @@ export function ProductEditPanel({ productId, variantId, onClose, onSaved }: { p
         <Field label="Görsel adresi (URL)"><input style={w} value={f.imageUrl} onChange={set('imageUrl')} placeholder="https://…" inputMode="url" />
           <div className="row" style={{ marginTop: 8, flexWrap: 'nowrap', gap: 10 }}><ProductImage src={f.imageUrl} size={80} alt={f.name} /><span className="sub">{f.imageUrl.trim() ? 'Önizleme: görsel burada görünmüyorsa adres yanlış ya da görsele dışarıdan erişilemiyor olabilir. Ürünler listesinde ve ürün sayfasında gösterilir.' : 'Görsel adresi girilirse ürün listesinde ve ürün sayfasında gösterilir.'}</span></div></Field>
         <Field label="Rakip sitelerdeki adları (her satıra bir ad)"><textarea style={w} rows={3} value={f.siteNames} onChange={set('siteNames')} placeholder={'Antrikot Dry Aged Prime Plus, BMS 3-4, Grade Quality A3 (450-500 Gr)'} />
-          <span className="sub">Bu ürünün rakip sitelerde göründüğü adlar. Otomatik eşleştirme ve uyuşmazlık kontrolü, ürün adının yanında bu adları da dikkate alır; birden fazla ad girebilirsiniz.</span></Field>
+          <span className="sub">Bu ürünün rakip sitelerde göründüğü adlar. Otomatik eşleştirme ve uyuşmazlık kontrolü, ürün adının yanında bu adları da dikkate alır; birden fazla ad girebilirsiniz.</span>
+          <span className="sub">Onaylı eşleşmelerde rakip sayfasında okunan ürün adı bu listeye otomatik eklenir. Otomatik eklenen bir adı satırdan silerseniz bir daha eklenmez.</span>
+          {(data.product.auto_site_names ?? []).filter((n: string) => f.siteNames.split('\n').some((x: string) => x.trim().toLocaleLowerCase('tr-TR') === n.toLocaleLowerCase('tr-TR'))).length > 0 &&
+            <div className="sub" style={{ marginTop: 4 }}>Otomatik eklenenler: {(data.product.auto_site_names as string[]).filter((n) => f.siteNames.split('\n').some((x: string) => x.trim().toLocaleLowerCase('tr-TR') === n.toLocaleLowerCase('tr-TR'))).map((n) => <span key={n} className="badge" style={{ marginRight: 4 }}>⚙ {n}</span>)}</div>}</Field>
         <div className="drawer-sec">Paketler ve fiyat (gramaj)</div>
         <p className="sub">Gramaj değişince Ragyu TL/kg hesabı ve rakip eşleşme uyarıları otomatik güncellenir. Fiyat paket satış fiyatıdır (TRY).</p>
         {vs.map((v, i) => <div key={v.id} className={`vbox ${v.id === variantId ? 'sel' : ''}`}>

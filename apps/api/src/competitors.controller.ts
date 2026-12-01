@@ -4,7 +4,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import type { Pool } from 'pg';
-import { can, validateUrlSyntax, UrlBlockedError, findMismatches, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost } from '@ragyu/core';
+import { can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom, QueueService } from './infra';
 
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'adet']);
@@ -346,6 +346,11 @@ export class CompetitorsController {
     if (b.status === 'approved' && (l.mismatches as any[]).length && !b.note?.trim()) throw httpErr(400, 'Uyuşmazlık görünen eşleşmeyi onaylamak için gerekçe yazın.', 'note_required');
     await this.db.query(`UPDATE product_links SET status=$2, note=COALESCE($3,note), reviewed_by=$4, reviewed_at=now(), updated_at=now() WHERE id=$1`, [id, b.status, b.note ?? null, u.id]);
     await auditFrom(this.db, u, `link.${b.status}`, 'link', id, { from: l.status, note: b.note, mismatches: l.mismatches });
+    if (b.status === 'approved') {
+      // URL'den türetilmemiş (gerçek) rakip başlığı varsa hemen site adlarına eklenir; türetilmişse ilk taramada eklenir.
+      const cp = (await this.db.query('SELECT title, title_auto FROM competitor_products WHERE id=$1', [l.competitor_product_id])).rows[0];
+      if (cp && !cp.title_auto) await learnSiteName(this.db, l.competitor_product_id, cp.title).catch(() => 0);
+    }
     return { ok: true };
   }
 

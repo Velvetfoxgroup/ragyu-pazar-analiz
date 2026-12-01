@@ -9,3 +9,4 @@ export * from './queue';
 export * from './reports';
 export * from './adapters/sites';
 export * from './price-changes';
+export * from './site-names';
