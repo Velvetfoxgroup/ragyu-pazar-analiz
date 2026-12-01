@@ -820,14 +820,18 @@ describe('Genel özet raporu', () => {
     expect(Object.keys(r.body.health)).toEqual(expect.arrayContaining(['pendingLinks', 'failedUrls', 'ownFailed', 'ownReview', 'staleSources', 'approxProducts', 'noOfferProducts']));
     expect(r.body.health.noOfferProducts).toBe(r.body.rows.filter((x: any) => x.position.key === 'none').length);
     // konsolide bölümler: beş raporun verisi aynı yanıtta; satıcı seçilmezse en çok eşleşmesi olan rakip kullanılır
-    expect(Object.keys(r.body)).toEqual(expect.arrayContaining(['cheapest', 'seller', 'summary', 'weekly']));
+    expect(Object.keys(r.body)).toEqual(expect.arrayContaining(['cheapest', 'sellers', 'summary', 'weekly']));
     expect(r.body.cheapest.rows).toHaveLength(r.body.rows.length); expect(r.body.summary.total).toBe(r.body.rows.length);
-    expect(r.body.seller.defaulted).toBe(true); expect(r.body.weekly.meta.from).toBeTruthy();
+    expect(r.body.sellerDefaulted).toBe(true); expect(r.body.weekly.meta.from).toBeTruthy();
     if (r.body.summary.sources.length) {
-      expect(r.body.seller.sourceId).toBe(r.body.summary.sources[0].sourceId);
-      const last = r.body.summary.sources[r.body.summary.sources.length - 1].sourceId;
-      const r2 = await v.get('/api/reports/overview').query({ sellerSourceId: last }); expect(r2.body.seller).toMatchObject({ sourceId: last, defaulted: false });
+      expect(r.body.sellers).toHaveLength(1); expect(r.body.sellers[0].sourceId).toBe(r.body.summary.sources[0].sourceId);
+      const ids = r.body.summary.sources.map((x: any) => x.sourceId);
+      const r2 = await v.get('/api/reports/overview').query({ sellerSourceIds: ids.join(',') }); expect(r2.body.sellerDefaulted).toBe(false);
+      expect(r2.body.sellers.map((x: any) => x.sourceId)).toEqual(ids);
+      const last = ids[ids.length - 1]; const r3 = await v.get('/api/reports/overview').query({ sellerSourceIds: `${last},yok-boyle-bir-id` });
+      expect(r3.body.sellers.map((x: any) => x.sourceId)).toEqual([last]); expect(r3.body.sellerDefaulted).toBe(false);
     }
+    const r4 = await v.get('/api/reports/overview').query({ sellerSourceIds: 'yok-boyle-bir-id' }); expect(r4.body.sellerDefaulted).toBe(true);
     expect((await v.get('/api/reports/overview').query({ from: 'gecersiz' })).status).toBe(400);
     expect((await v.get('/api/reports/overview').query({ format: 'xlsx' })).status).toBe(400);
     expect((await agent().get('/api/reports/overview')).status).toBe(401);

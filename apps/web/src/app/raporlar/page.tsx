@@ -9,17 +9,17 @@ import { CheapestView } from '@/components/reports/cheapest-view';
 import { SellerView } from '@/components/reports/seller-view';
 import { SummaryView } from '@/components/reports/summary-view';
 import { WeeklyView } from '@/components/reports/weekly-view';
-import { OverviewView } from '@/components/reports/overview-view';
+import { OverviewView, OVERVIEW_PARTS } from '@/components/reports/overview-view';
 import { ReportKitStyle } from '@/components/report-kit';
 
 const PDF_TABS = ['overview', 'comparison', 'cheapest', 'seller', 'summary', 'weekly'];  // PDF çıktısı hazır olan sekmeler (apps/web/src/components/reports/registry.tsx)
 
 function Inner() {
   const [tab, setTab] = useState('overview'); const [category, setCategory] = useState(''); const [q, setQ] = useState(''); const [stock, setStock] = useState('in'); const [ship, setShip] = useState(false); const [basis, setBasis] = useState('sale');
-  const [seller, setSeller] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  const [seller, setSeller] = useState(''); const [sellerIds, setSellerIds] = useState<string[]>([]); const [secs, setSecs] = useState<string[]>(OVERVIEW_PARTS.map((p) => p[0])); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [pdfBusy, setPdfBusy] = useState(false); const [pdfErr, setPdfErr] = useState('');
   const cats = useLoad(() => api<string[]>('/categories'), []); const src = useLoad(() => api<any>('/sources'), []);
-  const f: Record<string, any> = { category, q, stock, includeShipping: ship ? '1' : '', priceBasis: basis === 'list' ? 'list' : '', sellerSourceId: seller, from: from ? new Date(from).toISOString() : '', to: to ? new Date(to + 'T23:59:59').toISOString() : '' };
+  const f: Record<string, any> = { category, q, stock, includeShipping: ship ? '1' : '', priceBasis: basis === 'list' ? 'list' : '', sellerSourceId: tab === 'overview' ? '' : seller, sellerSourceIds: tab === 'overview' ? sellerIds.join(',') : '', from: from ? new Date(from).toISOString() : '', to: to ? new Date(to + 'T23:59:59').toISOString() : '' };
   const sales = tab === 'sales'; const needSeller = tab === 'seller' && !seller;
   // Yanıt hangi sekme için alındıysa onunla etiketlenir: sekme değişince önceki sekmenin verisi yeni sekmenin tablosuna verilmez.
   const { data, error, loading } = useLoad(async () => ({ tab, payload: sales ? await api('/reports/sales-performance') : needSeller ? null : await api(`/reports/${tab}`, { query: f }) }), [tab, JSON.stringify(f)]);
@@ -29,20 +29,27 @@ function Inner() {
     {!sales && <div className="card"><div className="row">
       <div><label>Ürün</label><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ad / kod" /></div>
       <div><label>Kategori</label><select value={category} onChange={(e) => setCategory(e.target.value)}><option value="">Tümü</option>{(cats.data ?? []).map((c) => <option key={c}>{c}</option>)}</select></div>
-      {(tab === 'seller' || tab === 'overview') && <div><label>Satıcı</label><select value={seller} onChange={(e) => setSeller(e.target.value)}><option value="">{tab === 'overview' ? 'Otomatik (en çok eşleşen)' : 'Seçin…'}</option>{(src.data?.sources ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
+      {tab === 'seller' && <div><label>Satıcı</label><select value={seller} onChange={(e) => setSeller(e.target.value)}><option value="">Seçin…</option>{(src.data?.sources ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
       {(tab === 'weekly' || tab === 'overview') && <><div><label>Başlangıç</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div><label>Bitiş</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div></>}
       <div><label>Stok</label><select value={stock} onChange={(e) => setStock(e.target.value)}><option value="in">Stokta olanlar</option><option value="all">Tümü</option><option value="out">Stokta olmayanlar</option></select></div>
       <div><label>Fiyat esası</label><select value={basis} onChange={(e) => setBasis(e.target.value)}><option value="sale">İndirimli (satış) fiyatı</option><option value="list">Liste fiyatı</option></select></div>
       <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={ship} onChange={(e) => setShip(e.target.checked)} /> Kargo dahil</label>
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-        {PDF_TABS.includes(tab) && !needSeller && <button className="btn pri" disabled={pdfBusy} onClick={async () => { setPdfBusy(true); setPdfErr(''); try { await downloadFile(`/reports/${tab}`, { ...f, format: 'pdf' }, `${tab}.pdf`); } catch (e: any) { setPdfErr(e.message); } finally { setPdfBusy(false); } }}>{pdfBusy ? 'PDF hazırlanıyor…' : 'PDF indir'}</button>}
+        {PDF_TABS.includes(tab) && !needSeller && <button className="btn pri" disabled={pdfBusy} onClick={async () => { setPdfBusy(true); setPdfErr(''); try { await downloadFile(`/reports/${tab}`, { ...f, ...(tab === 'overview' ? { sections: secs.length === OVERVIEW_PARTS.length ? '' : secs.join(',') } : {}), format: 'pdf' }, `${tab}.pdf`); } catch (e: any) { setPdfErr(e.message); } finally { setPdfBusy(false); } }}>{pdfBusy ? 'PDF hazırlanıyor…' : 'PDF indir'}</button>}
         {tab !== 'overview' && <a className="btn" href={downloadUrl(`/reports/${tab}`, { ...f, format: 'xlsx' })}>{t('common.excel')}</a>}</span></div></div>}
+    {tab === 'overview' && <div className="card"><div style={{ fontWeight: 600, marginBottom: 6 }}>PDF’e dahil edilecek bölümler</div>
+      <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>{OVERVIEW_PARTS.map(([k, label]) => <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={secs.includes(k)} onChange={(e) => setSecs((cur) => e.target.checked ? OVERVIEW_PARTS.map((p) => p[0]).filter((x) => cur.includes(x) || x === k) : cur.length > 1 ? cur.filter((x) => x !== k) : cur)} />{label}</label>)}</div>
+      {secs.length === 1 && <div className="sub" style={{ marginTop: 4 }}>En az bir bölüm seçili kalmalıdır.</div>}
+      {secs.includes('seller') && <div style={{ marginTop: 12 }}><div style={{ fontWeight: 600, marginBottom: 6 }}>“Seçilen satıcıyla kıyas” bölümüne girecek satıcılar <span className="sub">(hiçbiri işaretli değilse en çok eşleşmesi olan satıcı otomatik kullanılır)</span></div>
+        <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>{(src.data?.sources ?? []).map((s: any) => <label key={s.id} style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={sellerIds.includes(s.id)} onChange={(e) => setSellerIds((cur) => e.target.checked ? [...cur, s.id] : cur.filter((x) => x !== s.id))} />{s.name}</label>)}</div>
+        {sellerIds.length > 0 && <button className="btn" style={{ marginTop: 8 }} onClick={() => setSellerIds([])}>Seçimi temizle (otomatik)</button>}</div>}
+    </div>}
     <Err msg={pdfErr} />
     <Err msg={error} /><Loading on={loading || !(data && (data as any).tab === tab)} />
     {needSeller && <div className="note">Kıyaslamak için bir satıcı seçin.</div>}
     {d && !sales && d.meta && <div className="note" style={{ fontSize: 13 }}><b>Hesap kuralı:</b> {d.meta.formula} · Fiyat esası: <b>{d.meta.priceBasis}</b> · Kargo: <b>{d.meta.shippingIncluded ? 'dahil (bilinen kargo ücretleri eklendi)' : 'hariç'}</b> · Geçerlilik anı: {dt(d.meta.asOf)}</div>}
     {sales && d && <div className="warnbox"><b>Satış verisi yok.</b> {d.message}</div>}
-    {d && tab === 'overview' && <><ReportKitStyle /><OverviewView rows={d.rows} data={d} /></>}
+    {d && tab === 'overview' && <><ReportKitStyle /><OverviewView rows={d.rows} data={{ ...d, sections: secs }} /></>}
     {d && tab === 'comparison' && <><ReportKitStyle /><ComparisonView rows={d.rows} /></>}
     {d && tab === 'comparison' && <div className="card tw"><table><thead><tr><th>Ürün</th><th>Paket</th><th className="r">Ragyu TL/kg</th><th>Konum</th><th className="r">En düşük</th><th className="r">Ort.</th><th className="r">Fark</th><th>Teklifler (güvenilir)</th><th>Dışlananlar</th></tr></thead><tbody>
       {d.rows.map((r: any) => <tr key={r.variantId}><td><b>{r.name}</b><div className="sub">{r.code}</div></td><td>{pack(r.packQty, r.packUnit)}</td><td className="r">{tl(r.ownUnitPrice)}{r.ownPriceApprox && <div><span className="badge b-warn" title="Aralıklı gramaj: fiyat bir adedin fiyatı, kg karşılığı orta ağırlıktan tahmin edildi">tahmini</span></div>}</td><td><PosBadge k={r.position.key} /></td><td className="r">{tl(r.stats.min)}<div className="sub">{r.stats.minSource}</div></td><td className="r">{tl(r.stats.avg)}</td><td className="r">{pct(r.position.diffPct)}</td>
