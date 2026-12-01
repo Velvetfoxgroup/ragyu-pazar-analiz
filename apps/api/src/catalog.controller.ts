@@ -65,12 +65,17 @@ export async function refreshLinkMismatches(c: any, orgId: string, variantIds: s
   }
 }
 
-export async function setOwnPrice(db: any, orgId: string, variantId: string, price: Decimal.Value | null) {
+/**
+ * Ragyu fiyatını yazar ve geçmişe ekler. Varyantın fiyatı Ragyu sitesindeki adreslerden otomatik okunuyorsa (price_source='url')
+ * katalog içe aktarma gibi toplu yollar fiyatı ezmez: dosyadaki fiyat eskimiş olabilir. Kullanıcı elle düzenlediğinde force: true verilir.
+ */
+export async function setOwnPrice(db: any, orgId: string, variantId: string, price: Decimal.Value | null, force = false) {
   if (price === null) return;
-  const cur = (await db.query('SELECT price FROM product_variants WHERE id=$1', [variantId])).rows[0];
+  const cur = (await db.query('SELECT price, price_source FROM product_variants WHERE id=$1', [variantId])).rows[0];
+  if (!force && cur?.price_source === 'url') return;
   if (cur?.price !== null && cur?.price !== undefined && new Decimal(cur.price).eq(price)) return;
-  await db.query('UPDATE product_variants SET price=$2, updated_at=now() WHERE id=$1', [variantId, new Decimal(price).toString()]);
-  await db.query('INSERT INTO own_price_history(org_id,variant_id,price) VALUES ($1,$2,$3)', [orgId, variantId, new Decimal(price).toString()]);
+  await db.query(`UPDATE product_variants SET price=$2, price_source='manual', price_checked_at=NULL, updated_at=now() WHERE id=$1`, [variantId, new Decimal(price).toString()]);
+  await db.query(`INSERT INTO own_price_history(org_id,variant_id,price,source) VALUES ($1,$2,$3,'manual')`, [orgId, variantId, new Decimal(price).toString()]);
 }
 
 const HEAD = ['kod', 'ad', 'kategori', 'alt_kategori', 'marka', 'gorsel_url', 'aktif', 'sku', 'paket_miktari', 'birim', 'fiyat_try', 'barkod'];
@@ -148,8 +153,9 @@ export class CatalogController {
         `SELECT o.id, o.observed_at, o.sale_price, o.unit_price, o.in_stock, o.quality, o.quality_reasons, o.url, o.scrape_run_id, o.tracked_url_id, o.pack_qty, o.pack_unit, o.qty_source, s.name AS source_name, cp.id AS competitor_product_id
            FROM price_observations o JOIN competitor_products cp ON cp.id=o.competitor_product_id JOIN sources s ON s.id=cp.source_id
           WHERE o.competitor_product_id IN (SELECT competitor_product_id FROM product_links WHERE variant_id=$1 AND status<>'rejected') ORDER BY o.observed_at DESC LIMIT 400`, [v.id])).rows;
-      const own = (await this.db.query('SELECT price, valid_from FROM own_price_history WHERE variant_id=$1 ORDER BY valid_from DESC LIMIT 100', [v.id])).rows;
-      out.push({ variant: v, comparison: row, urls, history, ownHistory: own });
+      const own = (await this.db.query('SELECT price, valid_from, source FROM own_price_history WHERE variant_id=$1 ORDER BY valid_from DESC LIMIT 100', [v.id])).rows;
+      const ownUrls = (await this.db.query('SELECT * FROM own_urls WHERE variant_id=$1 AND org_id=$2 ORDER BY active DESC, created_at', [v.id, u.orgId])).rows;
+      out.push({ variant: v, comparison: row, urls, history, ownHistory: own, ownUrls });
     }
     return { product: p, variants: out };
   }
@@ -360,7 +366,7 @@ export class CatalogController {
           }
         }
         if (vin.price !== undefined && vin.price !== null && (v.price === null || !new Decimal(v.price).eq(vin.price))) {
-          await setOwnPrice(c, u.orgId, v.id, vin.price);
+          await setOwnPrice(c, u.orgId, v.id, vin.price, true);
           changes[`${label}.price`] = { from: num(v.price), to: num(vin.price) };
         }
       }
@@ -388,7 +394,7 @@ export class CatalogController {
     const cur = (await this.db.query('SELECT * FROM product_variants WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
     if (!cur) throw httpErr(404, 'Varyant bulunamadı.', 'not_found');
     await this.db.query(`UPDATE product_variants SET pack_qty=COALESCE($2,pack_qty), pack_unit=COALESCE($3,pack_unit), barcode=COALESCE($4,barcode), active=COALESCE($5,active), updated_at=now() WHERE id=$1`, [id, b.packQty ?? null, b.packUnit ?? null, b.barcode ?? null, b.active ?? null]);
-    if (b.price !== undefined && b.price !== null) await setOwnPrice(this.db, u.orgId, id, b.price);
+    if (b.price !== undefined && b.price !== null) await setOwnPrice(this.db, u.orgId, id, b.price, true);
     await auditFrom(this.db, u, 'variant.updated', 'variant', id, b);
     return { ok: true };
   }

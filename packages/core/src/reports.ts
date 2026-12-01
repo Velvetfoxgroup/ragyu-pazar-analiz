@@ -59,6 +59,8 @@ export function classifyPosition(own: Decimal | null, offers: Decimal[]): { key:
 export interface ComparisonRow {
   variantId: string; productId: string; code: string; sku: string; name: string; brand: string | null; category: string | null; imageUrl: string | null;
   packQty: string; packUnit: string; ownPrice: string | null; ownUnitPrice: string | null; per: 'kg' | 'l' | null; ownUnitKnown: boolean;
+  /** Ragyu fiyatının kaynağı: 'url' = ragyu.com.tr sayfasından okundu, 'manual' = katalog/elle. ownUrlCount: etkin Ragyu adresi sayısı; ownPriceWarning: adreslerden biri okunamıyor/onay bekliyor. */
+  ownPriceSource: string; ownPriceCheckedAt: string | null; ownUrlCount: number; ownPriceWarning: string | null;
   offers: Offer[];
   stats: { count: number; min: string | null; minSource: string | null; avg: string | null; median: string | null; max: string | null };
   position: ReturnType<typeof classifyPosition> & { label: string };
@@ -81,6 +83,10 @@ export async function comparison(db: Pool, orgId: string, f: ReportFilters = {})
 
   const vars = await db.query(
     `SELECT v.id AS variant_id, v.sku, v.pack_qty, v.pack_unit, p.id AS product_id, p.code, p.name, p.brand, p.category, p.image_url,
+            v.price_source, v.price_checked_at,
+            (SELECT count(*)::int FROM own_urls ou WHERE ou.variant_id=v.id AND ou.active) AS own_url_count,
+            (SELECT CASE WHEN bool_or(ou.last_status='review') THEN 'review' WHEN bool_or(ou.last_status='error') THEN 'error' WHEN bool_or(ou.last_status IS NULL) THEN 'pending' END
+               FROM own_urls ou WHERE ou.variant_id=v.id AND ou.active) AS own_url_state,
             COALESCE((SELECT h.price FROM own_price_history h WHERE h.variant_id=v.id AND h.valid_from <= $2 ORDER BY h.valid_from DESC LIMIT 1),
                      CASE WHEN ${isNow ? 'true' : 'false'} THEN v.price END) AS own_price
        FROM product_variants v JOIN products p ON p.id=v.product_id WHERE ${vWhere} ORDER BY p.name, v.sku`, params);
@@ -149,7 +155,10 @@ export async function comparison(db: Pool, orgId: string, f: ReportFilters = {})
     return {
       variantId: v.variant_id, productId: v.product_id, code: v.code, sku: v.sku, name: v.name, brand: v.brand, category: v.category, imageUrl: v.image_url,
       packQty: v.pack_qty, packUnit: v.pack_unit, ownPrice: v.own_price, ownUnitPrice: ownUnit?.toDecimalPlaces(2).toString() ?? null,
-      per: ownBase ? (ownBase.unit === 'g' ? 'kg' : 'l') : null, ownUnitKnown: !!ownUnit, offers,
+      per: ownBase ? (ownBase.unit === 'g' ? 'kg' : 'l') : null, ownUnitKnown: !!ownUnit,
+      ownPriceSource: v.price_source ?? 'manual', ownPriceCheckedAt: v.price_checked_at ? new Date(v.price_checked_at).toISOString() : null, ownUrlCount: v.own_url_count ?? 0,
+      ownPriceWarning: v.own_url_state === 'review' ? 'Ragyu sitesindeki fiyat sıçraması onay bekliyor; eski fiyat kullanılıyor.' : v.own_url_state === 'error' ? 'Ragyu sitesinden fiyat okunamadı; son bilinen fiyat kullanılıyor.' : v.own_url_state === 'pending' ? 'Ragyu sitesinden fiyat henüz okunmadı; katalog fiyatı kullanılıyor.' : null,
+      offers,
       stats: { count: vals.length, min: min?.toDecimalPlaces(2).toString() ?? null, minSource: elig.find((o) => new Decimal(o.unitPrice!).eq(min ?? -1))?.sourceName ?? null,
         avg: avg?.toDecimalPlaces(2).toString() ?? null, median: med?.toDecimalPlaces(2).toString() ?? null, max: max?.toDecimalPlaces(2).toString() ?? null },
       position: { ...pos, label: POSITION_LABEL[pos.key] },

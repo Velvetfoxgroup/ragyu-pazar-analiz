@@ -8,9 +8,10 @@ import { CatalogController } from './catalog.controller';
 import { CompetitorsController } from './competitors.controller';
 import { ReportsController } from './reports.controller';
 import { MiscController } from './misc.controller';
+import { OwnPricesController } from './own-prices.controller';
 
 @Module({
-  controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController],
+  controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController, OwnPricesController],
   providers: [{ provide: DB, useFactory: () => getPool() }, QueueService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}
