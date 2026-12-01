@@ -654,4 +654,29 @@ describe('Ürün düzenleme paneli (kalem simgesi)', () => {
     const c = await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`); expect(c.body.status).toBe('ok');
     expect((await db.query('SELECT title FROM competitor_products WHERE id=(SELECT competitor_product_id FROM tracked_urls WHERE id=$1)', [u.body.trackedUrlId])).rows[0].title).toBe(real);
   });
+  it('site adları otomatik: yalnız onaylı eşleşmede taramadaki başlık eklenir; elle girilenler korunur, silinen geri gelmez', async () => {
+    const r = await post(editor, '/api/products', { code: 'SN-2', name: 'Oto Ad Antrikot', variants: [{ sku: 'SN-2-A', packQty: 500, packUnit: 'g', price: 900 }] });
+    const pid3 = r.body.id; const vid = (await editor.get(`/api/products/${pid3}/edit`)).body.variants[0].id;
+    await patch(editor, `/api/products/${pid3}`, { siteNames: ['Elle Girilen Ad'] });
+    const t1 = 'Antrikot Otomatik Ad Prime 500 Gr', t2 = 'Antrikot Ikinci Ad 500 Gr';
+    pages.set('/oto-ad', { html: page('450.00', t1) });
+    const u = await post(editor, `/api/variants/${vid}/urls`, { url: `${base}/oto-ad` });
+    const db = getPool(); const names = async () => (await db.query('SELECT site_names, auto_site_names FROM products WHERE id=$1', [pid3])).rows[0];
+    // editör onaylayamaz: eşleşme "review" → ad eklenmez
+    await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    expect((await names()).site_names).toEqual(['Elle Girilen Ad']);
+    // yönetici onaylar → sonraki taramada eklenir
+    expect((await post(admin, `/api/links/${u.body.linkId}/status`, { status: 'approved', note: 'ok' })).status).toBeLessThan(300);
+    await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`); await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    expect(await names()).toEqual({ site_names: ['Elle Girilen Ad', t1], auto_site_names: [t1] });
+    // başlık değişince eski kalır, yeni eklenir
+    pages.set('/oto-ad', { html: page('450.00', t2) });
+    await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    expect((await names()).site_names).toEqual(['Elle Girilen Ad', t1, t2]);
+    // kullanıcı otomatik adı silerse geri gelmez
+    await patch(editor, `/api/products/${pid3}`, { siteNames: ['Elle Girilen Ad', t2] });
+    await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    pages.set('/oto-ad', { html: page('450.00', t1) }); await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    expect(await names()).toEqual({ site_names: ['Elle Girilen Ad', t2], auto_site_names: [t2] });
+  });
 });

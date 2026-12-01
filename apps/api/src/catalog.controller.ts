@@ -175,7 +175,7 @@ export class CatalogController {
   /** Düzenleme panelinin verisi: ürün + tüm varyantları (karşılaştırma hesaplamadan, hafif). */
   @Perm('catalog:write') @Get('products/:id/edit')
   async editData(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    const p = (await this.db.query('SELECT id, code, name, site_names, category, subcategory, brand, image_url, active FROM products WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
+    const p = (await this.db.query('SELECT id, code, name, site_names, auto_site_names, category, subcategory, brand, image_url, active FROM products WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
     if (!p) throw httpErr(404, 'Ürün bulunamadı.', 'not_found');
     const variants = (await this.db.query('SELECT id, sku, pack_qty, pack_unit, price, barcode, active FROM product_variants WHERE product_id=$1 ORDER BY pack_qty, sku', [id])).rows;
     return { product: p, variants: variants.map((v) => ({ ...v, pack: analyzePack(p.name, v.pack_qty, v.pack_unit) })) };
@@ -320,7 +320,15 @@ export class CatalogController {
       if (b.active !== undefined) next.active = b.active;
       if (b.siteNames !== undefined) {
         const seen = new Set<string>(); const names = b.siteNames.map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => x && !seen.has(x.toLocaleLowerCase('tr-TR')) && seen.add(x.toLocaleLowerCase('tr-TR')));
-        if (JSON.stringify(names) !== JSON.stringify(cur.site_names ?? [])) { changes['urun.site_names'] = { from: cur.site_names ?? [], to: names }; await c.query('UPDATE products SET site_names=$3, updated_at=now() WHERE id=$1 AND org_id=$2', [id, u.orgId, names]); }
+        if (JSON.stringify(names) !== JSON.stringify(cur.site_names ?? [])) {
+          // Otomatik eklenen bir ad kullanıcı tarafından silindiyse "silinenler"e alınır (bir daha otomatik eklenmez); elle geri yazılırsa listeden çıkar.
+          const keys = new Set(names.map((x) => x.toLocaleLowerCase('tr-TR')));
+          const auto = (cur.auto_site_names ?? []).filter((x: string) => keys.has(x.toLocaleLowerCase('tr-TR')));
+          const dropped = (cur.auto_site_names ?? []).filter((x: string) => !keys.has(x.toLocaleLowerCase('tr-TR')));
+          const removed = [...(cur.removed_site_names ?? []).filter((x: string) => !keys.has(x.toLocaleLowerCase('tr-TR'))), ...dropped];
+          changes['urun.site_names'] = { from: cur.site_names ?? [], to: names };
+          await c.query('UPDATE products SET site_names=$3, auto_site_names=$4, removed_site_names=$5, updated_at=now() WHERE id=$1 AND org_id=$2', [id, u.orgId, names, auto, removed]);
+        }
       }
       const cols = Object.keys(next).filter((col) => (cur[col] ?? null) !== next[col]);
       for (const col of cols) changes[`urun.${col}`] = { from: cur[col] ?? null, to: next[col] };

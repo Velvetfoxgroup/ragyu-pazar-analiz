@@ -5,6 +5,7 @@ import { getAdapter, Extracted } from './extract';
 import './adapters/sites';
 import { toBase, unitPrice } from './units';
 import { findMismatches } from './matching';
+import { learnSiteName } from './site-names';
 
 export type Fetcher = (url: string) => Promise<FetchResult>;
 export interface CheckOptions { trigger: 'scheduled' | 'manual' | 'retry'; userId?: string | null; fetcher?: Fetcher; now?: () => Date; skipRateWait?: boolean }
@@ -165,6 +166,10 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
   // URL'den türetilmiş başlık (title_auto) sayfadaki gerçek başlıkla değiştirilir; içerik çelişkisi varsa dokunulmaz.
   if (t.cp_title_auto && ex.title && ex.title !== t.cp_title && !mm.length && quality !== 'invalid') {
     await db.query(`UPDATE competitor_products SET title=$2 WHERE id=$1`, [t.competitor_product_id, ex.title.slice(0, 300)]);
+  }
+  // Onaylı eşleşmelerde gerçek sayfa başlığı ürünün site adlarına eklenir (hata taramayı bozmaz).
+  if (ex.title && !mm.length && quality !== 'invalid') {
+    try { await learnSiteName(db, t.competitor_product_id, ex.title); } catch { /* yoksay */ }
   }
   const status = quality === 'ok' ? 'ok' : 'review';
   await db.query(`UPDATE scrape_runs SET status=$2, finished_at=now(), http_status=$3, extracted=$4 WHERE id=$1`, [runId, status, res.status, JSON.stringify({ ...ex, reasons })]);
