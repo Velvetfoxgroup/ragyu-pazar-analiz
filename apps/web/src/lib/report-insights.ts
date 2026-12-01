@@ -59,3 +59,36 @@ export function buildComparisonModel(rows: any[]): ComparisonModel {
   if (counts.none) insights.push(`${counts.none} üründe güvenilir rakip teklifi (onaylı eşleşme, güncel ve stokta fiyat) bulunmadığından kıyas yapılamadı.`);
   return { total: rows.length, compared, counts, avgDiffPct, categories, mostExpensive, cheapest, biggestGap, insights };
 }
+
+/** Genel özet raporu: konum modeli (buildComparisonModel) + envanter / fiyat hareketleri / veri sağlığı yorumları. */
+export interface OverviewData {
+  inventory: { products: number; sources: number; trackedUrls: number; approvedLinks: number };
+  movers: { windowDays: number; changed: number; up: number; down: number; sources: { name: string; changed: number; up: number; down: number }[] };
+  health: { pendingLinks: number; failedUrls: number; ownUrls: number; ownFailed: number; ownReview: number; staleSources: string[]; approxProducts: number; noOfferProducts: number };
+}
+export const healthIssueCount = (h: OverviewData['health']) => h.pendingLinks + h.failedUrls + h.ownFailed + h.ownReview + h.staleSources.length;
+
+export function buildOverviewInsights(m: ComparisonModel, d: OverviewData): string[] {
+  const out: string[] = [];
+  const i = d.inventory;
+  out.push(`${i.products} Ragyu ürünü, ${i.sources} rakip kaynakta ${i.trackedUrls} aktif sayfadan izleniyor; ${i.approvedLinks} onaylı ürün eşleşmesi var.`);
+  // konum yorumları (ürün karşılaştırma ile aynı kurallar); “kıyas yok” cümlesi veri sağlığı bölümünde ayrıca verilir
+  out.push(...m.insights.filter((s) => !s.includes('kıyas yapılamadı')));
+  const mv = d.movers;
+  if (!mv.changed) out.push(`Son ${mv.windowDays} günde rakip sitelerde fiyat değişikliği tespit edilmedi.`);
+  else {
+    const top = [...mv.sources].sort((a, b) => b.changed - a.changed)[0];
+    const trend = mv.up > mv.down ? 'ağırlıklı olarak zam yönünde' : mv.down > mv.up ? 'ağırlıklı olarak indirim yönünde' : 'zam ve indirim dengeli';
+    out.push(`Son ${mv.windowDays} günde ${mv.sources.length} rakipte toplam ${mv.changed} fiyat değişikliği oldu (${mv.up} zam, ${mv.down} indirim); hareket ${trend}. En çok değişim ${top.name}’de (${top.changed}).`);
+  }
+  const h = d.health; const issues: string[] = [];
+  if (h.pendingLinks) issues.push(`${h.pendingLinks} eşleşme onay bekliyor`);
+  if (h.failedUrls) issues.push(`${h.failedUrls} rakip sayfası okunamıyor`);
+  if (h.ownFailed) issues.push(`${h.ownFailed} Ragyu sayfası okunamıyor`);
+  if (h.ownReview) issues.push(`${h.ownReview} Ragyu fiyatı onay bekliyor`);
+  if (h.staleSources.length) issues.push(`${h.staleSources.length} kaynak güncelliğini yitirdi (${h.staleSources.slice(0, 3).join(', ')}${h.staleSources.length > 3 ? '…' : ''})`);
+  out.push(issues.length ? `Veri sağlığı: ${issues.join('; ')}.` : 'Veri sağlığı: bekleyen eşleşme, okunamayan sayfa veya eski kaynak yok.');
+  if (h.noOfferProducts) out.push(`${h.noOfferProducts} üründe güvenilir rakip teklifi olmadığından fiyat konumu hesaplanamadı.`);
+  if (h.approxProducts) out.push(`${h.approxProducts} üründe kg fiyatı aralıklı gramajdan tahmin edildi; bu ürünlerin konumu yaklaşıktır.`);
+  return out;
+}

@@ -6,8 +6,9 @@ import type { ReactNode } from 'react';
 import { PosBadge } from '@/components/ui';
 import { tl, pct, pack } from '@/lib/format';
 import { ComparisonView } from './comparison-view';
+import { OverviewView } from './overview-view';
 
-export interface PrintableReport { title: string; View: (p: { rows: any[] }) => ReactNode; Table?: (p: { rows: any[] }) => ReactNode }
+export interface PrintableReport { title: string; View: (p: { rows: any[]; data: any }) => ReactNode; Table?: (p: { rows: any[] }) => ReactNode }
 
 function ComparisonTable({ rows }: { rows: any[] }) {
   const list = rows.filter((r) => r.position.key !== 'none').sort((a, b) => Number(b.position.avgDiffPct ?? -1e9) - Number(a.position.avgDiffPct ?? -1e9));
@@ -21,5 +22,6 @@ function ComparisonTable({ rows }: { rows: any[] }) {
 }
 
 export const PRINTABLE: Record<string, PrintableReport> = {
+  overview: { title: 'Genel özet raporu', View: OverviewView },
   comparison: { title: 'Ürün karşılaştırma raporu', View: ComparisonView, Table: ComparisonTable },
 };

@@ -14,5 +14,5 @@ export const tr: Record<string, string> = {
   'dash.title': 'Pazar durumu', 'dash.cheapest': '{n} üründen {m} tanesinde en ucuzsun',
   'dash.tracked': 'Takip edilen ürün', 'dash.reliable': 'Güvenilir kıyasa dahil', 'dash.unmatched': 'Onaylı eşleşmesi olmayan', 'dash.stale': 'Güncel olmayan kaynak',
   'products.title': 'Ürünler', 'products.add': 'Ürün ekle',
-  'reports.comparison': 'Ürün karşılaştırma', 'reports.cheapest': 'En ucuz satıcılar', 'reports.seller': 'Seçilen satıcıyla kıyas', 'reports.summary': 'Fiyat özeti', 'reports.weekly': 'Dönemsel fiyat değişimi', 'reports.sales': 'Satış performansı',
+  'reports.overview': 'Genel özet', 'reports.comparison': 'Ürün karşılaştırma', 'reports.cheapest': 'En ucuz satıcılar', 'reports.seller': 'Seçilen satıcıyla kıyas', 'reports.summary': 'Fiyat özeti', 'reports.weekly': 'Dönemsel fiyat değişimi', 'reports.sales': 'Satış performansı',
 };

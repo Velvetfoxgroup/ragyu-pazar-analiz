@@ -809,3 +809,17 @@ describe('Ragyu fiyatı kendi sitesinden (ragyu.com.tr URL’leri)', () => {
     expect(c.body.started).toBe(true); expect(c.body.status.runId).not.toBe(a.body.status.runId);
   });
 });
+
+describe('Genel özet raporu', () => {
+  it('oturumlu okur; envanter, 7 günlük hareket ve veri sağlığı sayaçları gelir; Excel yok, PDF izinli listede', async () => {
+    const v = (await login('yonetici', 'Guclu-Parola-12')).a;
+    const r = await v.get('/api/reports/overview'); expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.inventory.products).toBe(r.body.rows.length);
+    expect(r.body.movers).toMatchObject({ windowDays: 7 }); expect(Array.isArray(r.body.movers.sources)).toBe(true);
+    expect(r.body.movers.changed).toBe(r.body.movers.up + r.body.movers.down);
+    expect(Object.keys(r.body.health)).toEqual(expect.arrayContaining(['pendingLinks', 'failedUrls', 'ownFailed', 'ownReview', 'staleSources', 'approxProducts', 'noOfferProducts']));
+    expect(r.body.health.noOfferProducts).toBe(r.body.rows.filter((x: any) => x.position.key === 'none').length);
+    expect((await v.get('/api/reports/overview').query({ format: 'xlsx' })).status).toBe(400);
+    expect((await agent().get('/api/reports/overview')).status).toBe(401);
+  });
+});
