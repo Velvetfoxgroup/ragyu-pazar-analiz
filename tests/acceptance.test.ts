@@ -679,6 +679,45 @@ describe('Ürün düzenleme paneli (kalem simgesi)', () => {
     pages.set('/oto-ad', { html: page('450.00', t1) }); await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
     expect(await names()).toEqual({ site_names: ['Elle Girilen Ad', t2], auto_site_names: [t2] });
   });
+  it('toplu onay + eşleşmeyi değiştir: uyuşmazlıklılar atlanır, taşıma onaylı kalır, otomatik ad eski üründen geri alınır', async () => {
+    const mk = async (code: string, name: string) => { const r = await post(editor, '/api/products', { code, name, variants: [{ sku: `${code}-A`, packQty: 500, packUnit: 'g', price: 900 }] }); return { pid: r.body.id as string, vid: (await editor.get(`/api/products/${r.body.id}/edit`)).body.variants[0].id as string }; };
+    const A = await mk('TB-1', 'Toplu Onay Kiyma'); const B = await mk('TB-2', 'Toplu Onay Dogru Kiyma');
+    const title = 'Toplu Onay Kiyma Rakip Adi 500 Gr';
+    pages.set('/toplu-1', { html: page('300.00', title) });
+    const u = await post(editor, `/api/variants/${A.vid}/urls`, { url: `${base}/toplu-1` });
+    await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    const db = getPool(); const names = async (pid: string) => (await db.query('SELECT site_names, auto_site_names FROM products WHERE id=$1', [pid])).rows[0];
+    // editör toplu onay yapamaz
+    expect((await post(editor, '/api/links/bulk-approve', { ids: [u.body.linkId] })).status).toBe(403);
+    // uyuşmazlık uyarılı kayıt toplu onayda atlanır
+    await db.query(`UPDATE product_links SET mismatches='[{"field":"Tür","ours":"a","theirs":"b","severity":"high"}]' WHERE id=$1`, [u.body.linkId]);
+    const sk = await post(approver, '/api/links/bulk-approve', { ids: [u.body.linkId] });
+    expect(sk.body).toMatchObject({ approved: 0, skippedMismatch: 1 });
+    await db.query(`UPDATE product_links SET mismatches='[]' WHERE id=$1`, [u.body.linkId]);
+    const ok = await post(approver, '/api/links/bulk-approve', { ids: [u.body.linkId] });
+    expect(ok.body).toMatchObject({ approved: 1, skippedMismatch: 0 });
+    expect((await db.query(`SELECT count(*)::int n FROM audit_log WHERE entity_id=$1 AND action='link.approved'`, [u.body.linkId])).rows[0].n).toBe(1);
+    await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`); await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    expect((await names(A.pid)).auto_site_names).toContain(title);
+    // yanlış eşleşme: editör taşır → onay yetkisi yok, incelemeye düşer; eski üründen otomatik ad geri alınır
+    const mv = await post(editor, `/api/links/${u.body.linkId}/reassign`, { variantId: B.vid });
+    expect(mv.body.status).toBe('review');
+    expect((await names(A.pid)).site_names).not.toContain(title);
+    // yönetici onaylıyı taşırsa onaylı kalır ve yeni ürün adı öğrenir
+    await post(admin, `/api/links/${u.body.linkId}/status`, { status: 'approved' });
+    const mv2 = await post(admin, `/api/links/${u.body.linkId}/reassign`, { variantId: A.vid });
+    expect(mv2.body.status).toBe('approved');
+    await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    expect((await names(A.pid)).auto_site_names).toContain(title);
+    const mv3 = await post(admin, `/api/links/${u.body.linkId}/reassign`, { variantId: B.vid });
+    expect(mv3.body.status).toBe('approved');
+    await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
+    expect((await names(A.pid)).site_names).not.toContain(title);
+    expect((await names(B.pid)).auto_site_names).toContain(title);
+    // geçersiz kılma da adı geri alır
+    await post(admin, `/api/links/${u.body.linkId}/status`, { status: 'invalidated', note: 'x' });
+    expect((await names(B.pid)).site_names).not.toContain(title);
+  });
 });
 
 describe('Ragyu fiyatı kendi sitesinden (ragyu.com.tr URL’leri)', () => {
