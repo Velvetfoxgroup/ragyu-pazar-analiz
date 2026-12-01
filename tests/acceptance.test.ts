@@ -819,6 +819,16 @@ describe('Genel özet raporu', () => {
     expect(r.body.movers.changed).toBe(r.body.movers.up + r.body.movers.down);
     expect(Object.keys(r.body.health)).toEqual(expect.arrayContaining(['pendingLinks', 'failedUrls', 'ownFailed', 'ownReview', 'staleSources', 'approxProducts', 'noOfferProducts']));
     expect(r.body.health.noOfferProducts).toBe(r.body.rows.filter((x: any) => x.position.key === 'none').length);
+    // konsolide bölümler: beş raporun verisi aynı yanıtta; satıcı seçilmezse en çok eşleşmesi olan rakip kullanılır
+    expect(Object.keys(r.body)).toEqual(expect.arrayContaining(['cheapest', 'seller', 'summary', 'weekly']));
+    expect(r.body.cheapest.rows).toHaveLength(r.body.rows.length); expect(r.body.summary.total).toBe(r.body.rows.length);
+    expect(r.body.seller.defaulted).toBe(true); expect(r.body.weekly.meta.from).toBeTruthy();
+    if (r.body.summary.sources.length) {
+      expect(r.body.seller.sourceId).toBe(r.body.summary.sources[0].sourceId);
+      const last = r.body.summary.sources[r.body.summary.sources.length - 1].sourceId;
+      const r2 = await v.get('/api/reports/overview').query({ sellerSourceId: last }); expect(r2.body.seller).toMatchObject({ sourceId: last, defaulted: false });
+    }
+    expect((await v.get('/api/reports/overview').query({ from: 'gecersiz' })).status).toBe(400);
     expect((await v.get('/api/reports/overview').query({ format: 'xlsx' })).status).toBe(400);
     expect((await agent().get('/api/reports/overview')).status).toBe(401);
   });

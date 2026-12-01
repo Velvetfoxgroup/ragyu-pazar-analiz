@@ -241,8 +241,15 @@ export async function periodChange(db: Pool, orgId: string, f: ReportFilters, fr
  * Genel özet raporu: tek sayfada yönetim görünümü. Konum verisi comparison() satırlarından (süzgeçlere uyar), diğer bölümler kuruluşun tamamından hesaplanır:
  * envanter, son 7 günde rakiplerin fiyat değişimi (priceChanges ile aynı tanım) ve veri sağlığı sayaçları.
  */
-export async function overview(db: Pool, orgId: string, f: ReportFilters = {}) {
-  const cmp = await comparison(db, orgId, f);
+export interface OverviewOpts { sellerSourceId?: string; from?: Date; to?: Date }
+export async function overview(db: Pool, orgId: string, f: ReportFilters = {}, o: OverviewOpts = {}) {
+  const to = o.to ?? new Date(); const from = o.from ?? new Date(to.getTime() - 7 * 86400_000);
+  // Konsolide rapor: beş bölümün verisi aynı süzgeçlerle, mevcut rapor işlevlerinden gelir (ekran = Excel/PDF mantığı).
+  const [cmp, cheap, sum, weekly] = await Promise.all([comparison(db, orgId, f), cheapest(db, orgId, f, 5), summary(db, orgId, f), periodChange(db, orgId, f, from, to)]);
+  // Satıcı seçilmediyse en çok onaylı eşleşmesi olan rakip kullanılır (summary.sources eşleşme sayısına göre sıralı).
+  const pick = (o.sellerSourceId && sum.sources.find((x) => x.sourceId === o.sellerSourceId)) || sum.sources[0];
+  const sellerData = pick ? await sellerCompare(db, orgId, pick.sourceId, f) : { meta: cmp.meta, rows: [] as Awaited<ReturnType<typeof sellerCompare>>['rows'] };
+  const seller = { sourceId: pick?.sourceId ?? null, name: pick?.name ?? null, defaulted: !(o.sellerSourceId && pick?.sourceId === o.sellerSourceId), rows: sellerData.rows };
   const q = async (sql: string) => Number((await db.query(sql, [orgId])).rows[0].n);
   const [activeSources, trackedUrls, approvedLinks, pendingLinks, failedUrls, ownFailed, ownReview, ownUrls] = await Promise.all([
     q(`SELECT count(DISTINCT t.source_id) n FROM tracked_urls t JOIN sources s ON s.id=t.source_id WHERE t.org_id=$1 AND t.active AND s.active`),
@@ -261,7 +268,7 @@ export async function overview(db: Pool, orgId: string, f: ReportFilters = {}) {
     sources: pc.sources.filter((s) => s.changed > 0).map((s) => ({ name: s.name, changed: s.changed, up: s.up, down: s.down })) };
   const health = { pendingLinks, failedUrls, ownUrls, ownFailed, ownReview, staleSources: stale, approxProducts: cmp.rows.filter((r) => r.ownPriceApprox).length,
     noOfferProducts: cmp.rows.filter((r) => r.position.key === 'none').length };
-  return { meta: cmp.meta, rows: cmp.rows, inventory: { products: cmp.rows.length, sources: activeSources, trackedUrls, approvedLinks }, movers, health };
+  return { meta: cmp.meta, rows: cmp.rows, cheapest: { rows: cheap.rows }, seller, summary: { distribution: sum.distribution, total: sum.total, sources: sum.sources }, weekly: { meta: weekly.meta, rows: weekly.rows }, inventory: { products: cmp.rows.length, sources: activeSources, trackedUrls, approvedLinks }, movers, health };
 }
 
 export async function dashboard(db: Pool, orgId: string, f: ReportFilters = {}) {

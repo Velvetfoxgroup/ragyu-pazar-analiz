@@ -29,8 +29,8 @@ function Inner() {
     {!sales && <div className="card"><div className="row">
       <div><label>Ürün</label><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ad / kod" /></div>
       <div><label>Kategori</label><select value={category} onChange={(e) => setCategory(e.target.value)}><option value="">Tümü</option>{(cats.data ?? []).map((c) => <option key={c}>{c}</option>)}</select></div>
-      {tab === 'seller' && <div><label>Satıcı</label><select value={seller} onChange={(e) => setSeller(e.target.value)}><option value="">Seçin…</option>{(src.data?.sources ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
-      {tab === 'weekly' && <><div><label>Başlangıç</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div><label>Bitiş</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div></>}
+      {(tab === 'seller' || tab === 'overview') && <div><label>Satıcı</label><select value={seller} onChange={(e) => setSeller(e.target.value)}><option value="">{tab === 'overview' ? 'Otomatik (en çok eşleşen)' : 'Seçin…'}</option>{(src.data?.sources ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>}
+      {(tab === 'weekly' || tab === 'overview') && <><div><label>Başlangıç</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div><div><label>Bitiş</label><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div></>}
       <div><label>Stok</label><select value={stock} onChange={(e) => setStock(e.target.value)}><option value="in">Stokta olanlar</option><option value="all">Tümü</option><option value="out">Stokta olmayanlar</option></select></div>
       <div><label>Fiyat esası</label><select value={basis} onChange={(e) => setBasis(e.target.value)}><option value="sale">İndirimli (satış) fiyatı</option><option value="list">Liste fiyatı</option></select></div>
       <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={ship} onChange={(e) => setShip(e.target.checked)} /> Kargo dahil</label>
