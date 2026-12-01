@@ -243,7 +243,7 @@ const BULK_STALE_MINUTES = 60;
 export interface OwnBulkStatus {
   runId: string; status: 'running' | 'done'; total: number; done: number; ok: number; review: number; error: number; pending: number; approx: number;
   /** Görseller: bu okumada eklenen / güncellenen / geçersiz bulunan / sayfada görseli olmayan adres sayısı. */
-  images: { added: number; updated: number; invalid: number; none: number; refresh: boolean };
+  images: { added: number; updated: number; kept: number; invalid: number; none: number; refresh: boolean };
   imageProblems: { id: string; sku: string; productId: string; productName: string; note: string | null }[];
   startedAt: string; finishedAt: string | null;
   /** Okuması başarılı ama gramajı aralıktan tahmin edilen ürünler (kg fiyatı tahminidir). */
@@ -286,6 +286,7 @@ export async function ownBulkStatus(db: Pool, orgId: string): Promise<OwnBulkSta
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='added')::int AS img_added,
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='updated')::int AS img_updated,
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='invalid')::int AS img_invalid,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='kept')::int AS img_kept,
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='none')::int AS img_none,
             count(*) FILTER (WHERE active AND (last_checked_at IS NULL OR last_checked_at < $2))::int AS pending
        FROM own_urls WHERE bulk_run_id=$1`, [run.id, run.started_at])).rows[0];
@@ -309,6 +310,6 @@ export async function ownBulkStatus(db: Pool, orgId: string): Promise<OwnBulkSta
        FROM own_urls o JOIN product_variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id
       WHERE o.bulk_run_id=$1 AND o.active AND o.last_checked_at >= $2 AND o.image_result='invalid' ORDER BY p.name LIMIT 100`, [run.id, run.started_at])).rows
     .map((r: any) => ({ id: r.id, sku: r.sku, productId: r.product_id, productName: r.product_name, note: r.image_note }));
-  return { runId: run.id, status, approxItems, images: { added: c.img_added, updated: c.img_updated, invalid: c.img_invalid, none: c.img_none, refresh: !!run.refresh_images }, imageProblems, total: run.total, done: c.done, ok: c.ok, review: c.review, approx: c.approx, error: c.error, pending: c.pending,
+  return { runId: run.id, status, approxItems, images: { added: c.img_added, updated: c.img_updated, kept: c.img_kept, invalid: c.img_invalid, none: c.img_none, refresh: !!run.refresh_images }, imageProblems, total: run.total, done: c.done, ok: c.ok, review: c.review, approx: c.approx, error: c.error, pending: c.pending,
     startedAt: new Date(run.started_at).toISOString(), finishedAt: finishedAt ? new Date(finishedAt).toISOString() : null, problems };
 }
