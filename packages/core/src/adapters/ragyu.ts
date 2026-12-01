@@ -13,11 +13,11 @@ import { Extracted, ExtractedVariant, SourceAdapter, empty, txt } from '../extra
 import { parsePrice, parseQtyFromText, toBase, Unit } from '../units';
 
 /** "500g", "1kg", "2-2.5kg", "400-450g", "200-250g 1 Paket 4 Adet" → miktar. Aralıklarda orta değer alınır (approx=true). */
-export function parseRagyuQty(label: string | null | undefined): { qty: Decimal; unit: Unit; approx: boolean } | null {
+export function parseRagyuQty(label: string | null | undefined): { qty: Decimal; unit: Unit; approx: boolean; min?: Decimal; max?: Decimal } | null {
   if (!label) return null;
   const t = label.toLowerCase().replace(/ /g, ' ').replace(/,/g, '.');
   const r = t.match(/(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*(kg|gr|g)\b/);
-  if (r) return { qty: new Decimal(r[1]).plus(r[2]).div(2), unit: r[3] === 'kg' ? 'kg' : 'g', approx: true };
+  if (r) { const min = new Decimal(r[1]), max = new Decimal(r[2]); return { qty: min.plus(max).div(2), unit: r[3] === 'kg' ? 'kg' : 'g', approx: true, min, max }; }
   const q = parseQtyFromText(label);
   return q ? { qty: q.qty, unit: q.unit, approx: false } : null;
 }
@@ -55,7 +55,7 @@ export const ragyuAdapter: SourceAdapter = {
         const name = String(v.name ?? '');
         const label = name.includes(' - ') ? name.slice(name.lastIndexOf(' - ') + 3) : name;
         const q = parseRagyuQty(label);
-        variants.push({ name: txt(label) ?? name, sku: v.sku ?? null, price: p, qty: q ? q.qty.toString() : null, unit: q ? q.unit : null, approx: q?.approx ?? false, inStock: stock(o?.availability) });
+        variants.push({ name: txt(label) ?? name, sku: v.sku ?? null, price: p, qty: q ? q.qty.toString() : null, unit: q ? q.unit : null, approx: q?.approx ?? false, inStock: stock(o?.availability), range: q?.min && q.max ? { min: q.min.toString(), max: q.max.toString(), label: txt(label) ?? label } : undefined });
       }
       const ex = empty('ragyu-group');
       ex.title = txt(group.name); ex.brand = txt(typeof group.brand === 'object' ? group.brand?.name : group.brand); ex.currency = 'TRY';
@@ -70,7 +70,7 @@ export const ragyuAdapter: SourceAdapter = {
     ex.salePrice = price(o?.price ?? o?.lowPrice); ex.currency = 'TRY'; ex.inStock = stock(o?.availability);
     const label = embeddedQtyLabel(html);          // sayfanın tek gramajı (ör. 500g); başlıkta olmadığı için gömülü veriden
     const q = parseRagyuQty(label);
-    if (q) { ex.packQty = q.qty.toString(); ex.packUnit = q.unit; ex.qtyApprox = q.approx; }
+    if (q) { ex.packQty = q.qty.toString(); ex.packUnit = q.unit; ex.qtyApprox = q.approx; if (q.min && q.max) ex.qtyRange = { min: q.min.toString(), max: q.max.toString(), label: label ?? '' }; }
     return ex;
   },
 };

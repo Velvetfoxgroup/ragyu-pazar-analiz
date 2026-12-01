@@ -49,8 +49,18 @@ describe('ragyu.com.tr adaptörü', () => {
   it('aralıklı gramaj orta değerle tahmin edilir ve işaretlenir', () => {
     const e = ex(single('Antrikot', '1168.75', '400-450g'));
     expect(e.packQty).toBe('425'); expect(e.qtyApprox).toBe(true);
+    expect(e.qtyRange).toEqual({ min: '400', max: '450', label: '400-450g' });
+    // 1 kg'lık katalog paketi için kg fiyat aralığı: adet fiyatı / üst gramaj .. adet fiyatı / alt gramaj
+    expect(toVariantPrice(e.salePrice!, { qty: '450', unit: 'g' }, { qty: '1', unit: 'kg' }).price.toString()).toBe('2597.22');
+    expect(toVariantPrice(e.salePrice!, { qty: '400', unit: 'g' }, { qty: '1', unit: 'kg' }).price.toString()).toBe('2921.88');
     expect(parseRagyuQty('2-2.5kg')!.qty.toString()).toBe('2.25');
     expect(parseRagyuQty('200-250g 1 Paket 4 Adet')!.qty.toString()).toBe('225');
+  });
+
+  it('kuzu incik: "450-650gr" adet fiyatı → 550 g orta değer, ağırlık aralığı korunur', () => {
+    const e = ex(single('Kuzu İncik', '735.00', '450-650gr'));
+    expect(e.packQty).toBe('550'); expect(e.qtyRange).toEqual({ min: '450', max: '650', label: '450-650gr' });
+    expect(toVariantPrice(e.salePrice!, { qty: e.packQty, unit: e.packUnit }, { qty: '1', unit: 'kg' }).price.toString()).toBe('1336.36');
   });
 
   it('gramajı olmayan ürün (reçel, sos): sayfa fiyatı paket fiyatı kalır', () => {
