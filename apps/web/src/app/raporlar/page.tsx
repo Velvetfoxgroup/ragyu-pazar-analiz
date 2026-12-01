@@ -1,13 +1,18 @@
 'use client';
 import { useState } from 'react';
-import { api, downloadUrl } from '@/lib/api';
+import { api, downloadUrl, downloadFile } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { Shell, useLoad, Err, Loading, Tabs, PosBadge } from '@/components/ui';
 import { tl, pct, n, dt, pack } from '@/lib/format';
+import { ComparisonView } from '@/components/reports/comparison-view';
+import { ReportKitStyle } from '@/components/report-kit';
+
+const PDF_TABS = ['comparison'];  // PDF çıktısı hazır olan sekmeler (apps/web/src/components/reports/registry.tsx)
 
 function Inner() {
   const [tab, setTab] = useState('comparison'); const [category, setCategory] = useState(''); const [q, setQ] = useState(''); const [stock, setStock] = useState('in'); const [ship, setShip] = useState(false); const [basis, setBasis] = useState('sale');
   const [seller, setSeller] = useState(''); const [from, setFrom] = useState(''); const [to, setTo] = useState('');
+  const [pdfBusy, setPdfBusy] = useState(false); const [pdfErr, setPdfErr] = useState('');
   const cats = useLoad(() => api<string[]>('/categories'), []); const src = useLoad(() => api<any>('/sources'), []);
   const f: Record<string, any> = { category, q, stock, includeShipping: ship ? '1' : '', priceBasis: basis === 'list' ? 'list' : '', sellerSourceId: seller, from: from ? new Date(from).toISOString() : '', to: to ? new Date(to + 'T23:59:59').toISOString() : '' };
   const sales = tab === 'sales'; const needSeller = tab === 'seller' && !seller;
@@ -24,11 +29,15 @@ function Inner() {
       <div><label>Stok</label><select value={stock} onChange={(e) => setStock(e.target.value)}><option value="in">Stokta olanlar</option><option value="all">Tümü</option><option value="out">Stokta olmayanlar</option></select></div>
       <div><label>Fiyat esası</label><select value={basis} onChange={(e) => setBasis(e.target.value)}><option value="sale">İndirimli (satış) fiyatı</option><option value="list">Liste fiyatı</option></select></div>
       <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={ship} onChange={(e) => setShip(e.target.checked)} /> Kargo dahil</label>
-      <a className="btn" style={{ marginLeft: 'auto' }} href={downloadUrl(`/reports/${tab}`, { ...f, format: 'xlsx' })}>{t('common.excel')}</a></div></div>}
+      <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+        {PDF_TABS.includes(tab) && <button className="btn pri" disabled={pdfBusy} onClick={async () => { setPdfBusy(true); setPdfErr(''); try { await downloadFile(`/reports/${tab}`, { ...f, format: 'pdf' }, `${tab}.pdf`); } catch (e: any) { setPdfErr(e.message); } finally { setPdfBusy(false); } }}>{pdfBusy ? 'PDF hazırlanıyor…' : 'PDF indir'}</button>}
+        <a className="btn" href={downloadUrl(`/reports/${tab}`, { ...f, format: 'xlsx' })}>{t('common.excel')}</a></span></div></div>}
+    <Err msg={pdfErr} />
     <Err msg={error} /><Loading on={loading || !(data && (data as any).tab === tab)} />
     {needSeller && <div className="note">Kıyaslamak için bir satıcı seçin.</div>}
     {d && !sales && d.meta && <div className="note" style={{ fontSize: 13 }}><b>Hesap kuralı:</b> {d.meta.formula} · Fiyat esası: <b>{d.meta.priceBasis}</b> · Kargo: <b>{d.meta.shippingIncluded ? 'dahil (bilinen kargo ücretleri eklendi)' : 'hariç'}</b> · Geçerlilik anı: {dt(d.meta.asOf)}</div>}
     {sales && d && <div className="warnbox"><b>Satış verisi yok.</b> {d.message}</div>}
+    {d && tab === 'comparison' && <><ReportKitStyle /><ComparisonView rows={d.rows} /></>}
     {d && tab === 'comparison' && <div className="card tw"><table><thead><tr><th>Ürün</th><th>Paket</th><th className="r">Ragyu TL/kg</th><th>Konum</th><th className="r">En düşük</th><th className="r">Ort.</th><th className="r">Fark</th><th>Teklifler (güvenilir)</th><th>Dışlananlar</th></tr></thead><tbody>
       {d.rows.map((r: any) => <tr key={r.variantId}><td><b>{r.name}</b><div className="sub">{r.code}</div></td><td>{pack(r.packQty, r.packUnit)}</td><td className="r">{tl(r.ownUnitPrice)}{r.ownPriceApprox && <div><span className="badge b-warn" title="Aralıklı gramaj: fiyat bir adedin fiyatı, kg karşılığı orta ağırlıktan tahmin edildi">tahmini</span></div>}</td><td><PosBadge k={r.position.key} /></td><td className="r">{tl(r.stats.min)}<div className="sub">{r.stats.minSource}</div></td><td className="r">{tl(r.stats.avg)}</td><td className="r">{pct(r.position.diffPct)}</td>
         <td><details><summary>{r.stats.count} teklif</summary>{r.offers.filter((o: any) => o.eligible).map((o: any) => <div key={o.linkId} className="sub">{o.sourceName}: {tl(o.unitPrice)}</div>)}</details></td><td>{r.offers.filter((o: any) => !o.eligible).length > 0 && <details><summary>{r.offers.filter((o: any) => !o.eligible).length}</summary>{r.offers.filter((o: any) => !o.eligible).map((o: any) => <div key={o.linkId} className="sub">{o.sourceName}: {o.excludedLabel}</div>)}</details>}</td></tr>)}</tbody></table></div>}

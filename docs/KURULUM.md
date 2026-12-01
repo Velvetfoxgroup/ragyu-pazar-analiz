@@ -123,3 +123,9 @@ Geliştirme ortamında Docker daemon yoktu: imajlar derlenmedi, Compose ile aya�
 9. Sunucu yeniden başlatıldığında (`reboot`) tüm servisler kendiliğinden kalkmalı (`restart: unless-stopped`).
 
 Bir adım başarısız olursa çıktıyı (`docker compose logs --tail=100 <servis>`) paylaşın.
+
+## PDF raporları (Raporlar > Ürün karşılaştırma > "PDF indir")
+- PDF, web uygulamasının baskı sayfasının (`/rapor-pdf`) API konteynerindeki başsız Chromium ile PDF'e çevrilmesiyle üretilir; ekran ve PDF aynı bileşenlerdir.
+- İmaja Chromium ve Türkçe/₺ destekli yazı tipleri eklendi: güncelleme için `git pull && docker compose up -d --build` (imaj yeniden derlenir, ilk seferde uzun sürebilir).
+- Ortam: `WEB_URL` (compose'ta `http://web:3000`), isteğe bağlı `CHROMIUM_PATH`, `PDF_CONCURRENCY` (varsayılan 2).
+- Raporu görebilen tüm roller (`read`) PDF indirebilir; her indirme denetim kaydına `report.pdf_exported` olarak yazılır.
