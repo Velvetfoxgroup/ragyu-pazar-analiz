@@ -13,3 +13,10 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 export const downloadUrl = (path: string, query: Record<string, any> = {}) => '/api' + path + '?' + new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString();
+/** Dosya indirir (ör. PDF); hata gövdesini Türkçe mesaja çevirir. Uzun sürebilir: çağıran yükleniyor durumu göstermelidir. */
+export async function downloadFile(path: string, query: Record<string, any>, fallbackName: string) {
+  const res = await fetch(downloadUrl(path, query), { credentials: 'same-origin', headers: { 'X-Requested-With': 'ragyu' } });
+  if (!res.ok) { let m = 'Dosya hazırlanamadı.'; try { m = (await res.json()).message ?? m; } catch {} throw new ApiError(res.status, 'error', m); }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob()); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

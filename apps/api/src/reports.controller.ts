@@ -1,7 +1,8 @@
-import { Controller, Get, Inject, Param, Query, Res } from '@nestjs/common';
+import { Controller, Get, Inject, Param, Query, Req, Res } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { ReportFilters, comparison, cheapest, sellerCompare, summary, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, XlsxCol, POSITION_LABEL } from '@ragyu/core';
-import { DB, CurrentUser, AuthUser, httpErr } from './infra';
+import { DB, COOKIE, CurrentUser, AuthUser, httpErr, auditFrom } from './infra';
+import { ReportPdfService, PDF_REPORTS } from './report-pdf';
 
 export function parseFilters(q: Record<string, string | undefined>): ReportFilters {
   const f: ReportFilters = {};
@@ -20,7 +21,7 @@ const num = (v: any) => (v === null || v === undefined ? '' : v);
 
 @Controller('api')
 export class ReportsController {
-  constructor(@Inject(DB) private db: Pool) {}
+  constructor(@Inject(DB) private db: Pool, @Inject(ReportPdfService) private pdf: ReportPdfService) {}
 
   @Get('dashboard') dashboard(@CurrentUser() u: AuthUser, @Query() q: any) { return dashboard(this.db, u.orgId, parseFilters(q)); }
   @Get('price-changes') priceChanges(@CurrentUser() u: AuthUser, @Query() q: any) { return priceChanges(this.db, u.orgId, { windowHours: Number(q.hours) || undefined }); }
@@ -31,7 +32,15 @@ export class ReportsController {
   sales() { return { available: false, message: 'Satış verisi entegrasyonu (ör. Ticimax siparişleri) henüz bağlı değil. Bu rapor, gerçek satış verisi olmadan rakip fiyatından satış miktarı tahmin etmez.' }; }
 
   @Get('reports/:name')
-  async report(@CurrentUser() u: AuthUser, @Param('name') name: string, @Query() q: Record<string, string>, @Res() res: any) {
+  async report(@CurrentUser() u: AuthUser, @Param('name') name: string, @Query() q: Record<string, string>, @Res() res: any, @Req() req: any) {
+    // PDF: aynı yetki (read) — raporu görebilen her rol indirebilir. İndirmeler denetim kaydına yazılır (raporlar fiyat stratejisi içerir).
+    if (q.format === 'pdf') {
+      if (!PDF_REPORTS[name]) throw httpErr(400, 'Bu rapor için PDF henüz hazır değil.', 'pdf_unsupported');
+      const buf = await this.pdf.render(name, q, { name: COOKIE, value: req.cookies?.[COOKIE] });
+      const { format: _f, ...filters } = q;
+      await auditFrom(this.db, u, 'report.pdf_exported', 'report', undefined, { report: name, filters });
+      res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${this.pdf.filenameFor(name)}"`, 'Cache-Control': 'no-store' }); return res.send(buf);
+    }
     const f = parseFilters(q); const xlsx = q.format === 'xlsx';
     const send = async (title: string, meta: any, cols: XlsxCol[], rows: any[], json: any) => {
       if (!xlsx) return res.json(json);

@@ -1,3 +1,4 @@
+import { ReportPdfService } from './report-pdf';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { getPool } from '@ragyu/core';
@@ -12,6 +13,6 @@ import { OwnPricesController } from './own-prices.controller';
 
 @Module({
   controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController, OwnPricesController],
-  providers: [{ provide: DB, useFactory: () => getPool() }, QueueService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [{ provide: DB, useFactory: () => getPool() }, QueueService, ReportPdfService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}
