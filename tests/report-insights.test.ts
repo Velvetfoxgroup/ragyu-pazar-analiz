@@ -39,3 +39,35 @@ describe('buildOverviewInsights', () => {
     expect(healthIssueCount(h)).toBe(6);
   });
 });
+
+import { buildCheapestModel, buildSellerModel, buildSummaryModel, buildWeeklyModel } from '../apps/web/src/lib/report-insights';
+describe('diğer rapor sekmeleri', () => {
+  const off = (src: string, p: string) => ({ linkId: src + p, sourceName: src, unitPrice: p });
+  it('en ucuz satıcılar: kazananları, farkı ve dışlananları yorumlar; boş veride çökmez', () => {
+    const m = buildCheapestModel([
+      { name: 'A', ownUnitPrice: '120', top: [off('Migros', '100'), off('A101', '110')], excludedCount: 1 },
+      { name: 'B', ownUnitPrice: '90', top: [off('A101', '100')], excludedCount: 0 },
+      { name: 'C', ownUnitPrice: '50', top: [], excludedCount: 2 },
+    ]);
+    expect(m.withOffers).toBe(2); expect(m.rivalCheaper).toBe(1); expect(m.ownCheapest).toBe(1); expect(m.excluded).toBe(3);
+    expect(m.winners[0].n).toBe(1); expect(m.gaps[0].gapPct).toBeCloseTo(20); expect(m.insights.join(' ')).toContain('“A”');
+    expect(buildCheapestModel([]).insights[0]).toContain('çıkarılamadı');
+  });
+  it('satıcı kıyası: ucuz/pahalı sayar, kıyas dışını ayırır', () => {
+    const r = (name: string, diffPct: string | null) => ({ name, category: 'Dana', diffPct, offer: { sourceName: 'Migros' } });
+    const m = buildSellerModel([r('A', '10'), r('B', '-5'), r('C', '0'), r('D', null)]);
+    expect(m).toMatchObject({ seller: 'Migros', comparable: 3, cheaper: 1, pricier: 1, equal: 1, excluded: 1 });
+    expect(m.insights.join(' ')).toContain('Migros'); expect(buildSellerModel([]).insights[0]).toContain('kıyas yapılamadı');
+  });
+  it('fiyat özeti: kapsam ve fiyat aralığı yorumu', () => {
+    const rows = [{ name: 'A', category: 'Dana', ownUnitPrice: '100', stats: { avg: '100', min: '80', max: '130', count: 3 }, position: { key: 'avg', avgDiffPct: '0' } }];
+    const m = buildSummaryModel({ distribution: {}, total: 1, rows, sources: [{ sourceId: '1', name: 'Migros', matched: 1, reliable: 1, cheaperThanMeCount: 1, coveragePct: 100 }] });
+    expect(m.spread).toHaveLength(1); expect(m.insights.join(' ')).toContain('Migros');
+  });
+  it('dönemsel değişim: zam/indirim ve veri yok sayısı', () => {
+    const ch = (src: string, p: string | null) => ({ sourceName: src, startUnitPrice: '100', endUnitPrice: '110', changePct: p });
+    const m = buildWeeklyModel([{ name: 'A', ownChangePct: null, changes: [ch('Migros', '10'), ch('A101', '-5'), ch('Şok', '0'), ch('X', null)] }]);
+    expect(m).toMatchObject({ up: 1, down: 1, unchanged: 1, noData: 1, changed: 2 });
+    expect(m.insights.join(' ')).toContain('En yüksek zam'); expect(buildWeeklyModel([]).insights[0]).toContain('hesaplanamadı');
+  });
+});

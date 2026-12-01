@@ -35,11 +35,11 @@ export default function Page() {
   return <div className="rk-print">
     <style dangerouslySetInnerHTML={{ __html: `:root{color-scheme:light}html,body{background:#fff!important;color:#000}.rk-print{padding:0;max-width:none}.rk-hd{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2px solid var(--brand);padding-bottom:10px;margin-bottom:14px}.rk-hd h1{font-size:22px;margin:6px 0 2px}.rk-meta{font-size:12.5px;color:var(--muted);text-align:right;line-height:1.6}.rk-filters{font-size:12.5px;color:var(--muted);margin-bottom:12px}.rk-foot{font-size:11.5px;color:var(--muted);margin-top:10px}.rk-table table{font-size:12px}.rk-table th,.rk-table td{padding:5px 7px}tr{break-inside:avoid}.rk-wide{break-after:page}thead{display:table-header-group}.card{margin-bottom:12px}@media print{.rk-card,.card{box-shadow:none}}` }} />
     <ReportKitStyle />
-    <header className="rk-hd"><div><img src="/ragyu-logo.png" alt="Ragyu Kasap+" width={170} height={33} /><h1>{def.title}</h1><div className="sub">Rakip fiyat ve pazar analizi · TL/kg bazında karşılaştırma</div></div>
+    <header className="rk-hd"><div><img src="/ragyu-logo.png" alt="Ragyu Kasap+" width={170} height={33} /><h1>{def.title}</h1><div className="sub">Rakip fiyat ve pazar analizi · TL/kg bazında karşılaştırma</div>{def.subtitle && def.subtitle(state.data) && <div className="sub"><b>{def.subtitle(state.data)}</b></div>}</div>
       <div className="rk-meta"><div>Rapor tarihi: <b>{dt(new Date())}</b></div><div>Veri geçerlilik anı: {dt(meta.asOf)}</div><div>Hazırlayan: {state.me.displayName}</div></div></header>
     <div className="rk-filters"><b>Filtreler:</b> {filters.join(' · ')}</div>
     <def.View rows={rows} data={state.data} />
-    {def.Table && <def.Table rows={rows} />}
+    {def.Table && <def.Table rows={rows} data={state.data} />}
     <div className="rk-foot"><b>Hesap kuralı:</b> {meta.formula}</div>
   </div>;
 }
