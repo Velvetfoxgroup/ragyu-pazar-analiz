@@ -106,8 +106,8 @@ export const REPORT_KIT_CSS = `
 /* Genel özet: bölümler (PDF'te her bölüm yeni sayfada) ve içindekiler */
 .rk-sec{margin-top:26px}.rk-sec-h{display:flex;align-items:center;gap:10px;font-size:20px;margin:0 0 10px;padding-bottom:8px;border-bottom:2px solid var(--brand)}.rk-sec-h span{background:var(--brand);color:#fff;border-radius:6px;min-width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-size:15px}.rk-sec-n{margin-bottom:10px}
 .rk-toc{margin:6px 0 0;padding-left:22px}.rk-toc li{margin:6px 0}.rk-toc small{display:block;color:var(--muted)}
-.rk-sec .rk-wide{break-after:auto}
-@media print{.rk-sec{break-before:page;margin-top:0}}
+.rk-sec .rk-wide{break-after:auto}.rk-seller-h{font-size:16px;margin:4px 0 8px;color:var(--brand)}.rk-seller-next{margin-top:22px}
+@media print{.rk-sec{break-before:page;margin-top:0}.rk-seller-next{break-before:page;margin-top:0}}
 @media(max-width:900px){.rk-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rk-charts{grid-template-columns:1fr}.rk-row{grid-template-columns:minmax(90px,40%) 1fr 56px}}
 `;
 export const ReportKitStyle = () => <style dangerouslySetInnerHTML={{ __html: REPORT_KIT_CSS }} />;

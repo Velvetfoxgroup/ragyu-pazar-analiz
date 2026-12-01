@@ -5,7 +5,7 @@ import { httpErr } from './infra';
 /** PDF çıktısı olan raporlar (web tarafında apps/web/src/components/reports/registry.tsx ile aynı adlar). */
 export const PDF_REPORTS: Record<string, { file: string }> = { comparison: { file: 'urun-karsilastirma' }, overview: { file: 'genel-ozet' }, cheapest: { file: 'en-ucuz-saticilar' }, seller: { file: 'satici-kiyas' }, summary: { file: 'fiyat-ozeti' }, weekly: { file: 'donemsel-fiyat-degisimi' } };
 /** Baskı sayfasına iletilen süzgeç parametreleri (başka hiçbir parametre iletilmez). */
-const FILTER_KEYS = ['category', 'q', 'stock', 'includeShipping', 'priceBasis', 'sellerSourceId', 'from', 'to'];
+const FILTER_KEYS = ['category', 'q', 'stock', 'includeShipping', 'priceBasis', 'sellerSourceId', 'sellerSourceIds', 'sections', 'from', 'to'];
 
 const FOOTER = `<div style="font:8px 'Liberation Sans','DejaVu Sans',sans-serif;color:#56607a;width:100%;padding:0 12mm;display:flex;justify-content:space-between"><span>Ragyu Kasap+ · Rakip fiyat ve pazar analizi</span><span>Sayfa <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`;
 

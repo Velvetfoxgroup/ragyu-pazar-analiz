@@ -13,19 +13,26 @@ import { WeeklyView } from './weekly-view';
 import { ComparisonTable, CheapestTable, SellerTable, SummaryTable, WeeklyTable } from './report-tables';
 import { dt } from '@/lib/format';
 
-export const OVERVIEW_SECTIONS = ['Ürün karşılaştırma', 'En ucuz satıcılar', 'Seçilen satıcıyla kıyas', 'Fiyat özeti', 'Dönemsel fiyat değişimi'];
+export const OVERVIEW_PARTS = [['comparison', 'Ürün karşılaştırma'], ['cheapest', 'En ucuz satıcılar'], ['seller', 'Seçilen satıcıyla kıyas'], ['summary', 'Fiyat özeti'], ['weekly', 'Dönemsel fiyat değişimi']] as const;
+export type OverviewPart = (typeof OVERVIEW_PARTS)[number][0];
+/** "sections" parametresi (virgülle ayrılmış bölüm anahtarları) → seçili bölümler. Boş/geçersizse beşi de seçilir (en az bir bölüm zorunlu). */
+export function parseSections(v?: string | null): OverviewPart[] {
+  const want = new Set((v ?? '').split(',').map((x) => x.trim())); const out = OVERVIEW_PARTS.map((p) => p[0]).filter((k) => want.has(k));
+  return out.length ? out : OVERVIEW_PARTS.map((p) => p[0]);
+}
 
-export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData & { cheapest: any; seller: any; summary: any; weekly: any } }) {
+export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData & { cheapest: any; sellers: { sourceId: string; name: string; rows: any[] }[]; sellerDefaulted: boolean; summary: any; weekly: any; sections?: string[] } }) {
   const m = useMemo(() => buildComparisonModel(rows), [rows]);
   const insights = useMemo(() => buildOverviewInsights(m, data), [m, data]);
   const { inventory: inv, movers: mv, health: h } = data; const k = m.compared.length;
   const issues = healthIssueCount(h);
-  const sellerName = data.seller?.name as string | null;
-  const sections: [string, string][] = [
-    [OVERVIEW_SECTIONS[0], `${rows.length} ürün`], [OVERVIEW_SECTIONS[1], 'ürün başına en ucuz 5 güvenilir rakip'],
-    [`${OVERVIEW_SECTIONS[2]}${sellerName ? `: ${sellerName}` : ''}`, data.seller?.defaulted ? 'satıcı seçilmedi, en çok eşleşmesi olan rakip kullanıldı' : 'seçilen satıcı'],
-    [OVERVIEW_SECTIONS[3], 'dağılım, kapsam ve fiyat aralığı'], [OVERVIEW_SECTIONS[4], `${dt(data.weekly.meta.from)} → ${dt(data.weekly.meta.to)}`],
-  ];
+  const sellers = data.sellers ?? []; const sellerNames = sellers.map((x) => x.name).join(', ');
+  const picked = new Set(data.sections?.length ? data.sections : OVERVIEW_PARTS.map((p) => p[0]));
+  const subs: Record<OverviewPart, string> = { comparison: `${rows.length} ürün`, cheapest: 'ürün başına en ucuz 5 güvenilir rakip',
+    seller: `${data.sellerDefaulted ? 'satıcı seçilmedi, en çok eşleşmesi olan rakip kullanıldı' : sellers.length > 1 ? `${sellers.length} seçilen satıcı` : 'seçilen satıcı'}`, summary: 'dağılım, kapsam ve fiyat aralığı', weekly: `${dt(data.weekly.meta.from)} → ${dt(data.weekly.meta.to)}` };
+  // Yalnızca seçilen bölümler; numaralar seçilenlere göre sıralanır (içindekiler ve bölüm başlıkları aynı listeden gelir).
+  const sections = OVERVIEW_PARTS.filter(([k]) => picked.has(k)).map(([k, label], i) => ({ key: k, no: i + 1, title: k === 'seller' && sellerNames ? `${label}: ${sellerNames}` : label, sub: subs[k] }));
+  const has = (k: OverviewPart) => sections.find((x) => x.key === k);
   return <div className="rk-view">
     <KpiRow>
       <Kpi label="İzlenen ürün" value={inv.products} hint={`${k} tanesinde güvenilir kıyas var`} />
@@ -35,8 +42,8 @@ export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData &
     </KpiRow>
     <div style={{ marginBottom: 14 }}><Insights items={insights} /></div>
     <div className="rk-charts">
-      <ChartCard title="İçindekiler" sub="Bu rapor, beş raporun konsolide halidir; her bölüm yeni sayfada başlar">
-        <ol className="rk-toc">{sections.map(([t, s], i) => <li key={i}><b>{t}</b><small>{s}</small></li>)}</ol>
+      <ChartCard title="İçindekiler" sub={`Bu rapor, ${sections.length === 5 ? 'beş raporun' : `seçilen ${sections.length} raporun`} konsolide halidir; her bölüm yeni sayfada başlar`}>
+        <ol className="rk-toc">{sections.map((x) => <li key={x.key}><b>{x.title}</b><small>{x.sub}</small></li>)}</ol>
       </ChartCard>
       <ChartCard title="Veri sağlığı" sub="Raporun güvenilirliğini etkileyen bekleyen işler">
         <div className="rk-health">
@@ -54,13 +61,14 @@ export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData &
       </ChartCard></div>
     </div>
 
-    <Section no={1} title={sections[0][0]}><ComparisonView rows={rows} /><ComparisonTable rows={rows} /></Section>
-    <Section no={2} title={sections[1][0]}><CheapestView rows={data.cheapest.rows} /><CheapestTable rows={data.cheapest.rows} /></Section>
-    <Section no={3} title={sections[2][0]} note={data.seller?.defaulted ? 'Satıcı seçilmediği için en çok onaylı eşleşmesi olan rakip kullanıldı. Başka bir satıcı için rapor filtresinden satıcı seçin.' : undefined}>
-      {sellerName ? <><SellerView rows={data.seller.rows} /><SellerTable rows={data.seller.rows} /></> : <div className="rk-none">Onaylı eşleşmesi olan rakip bulunmadığından satıcı kıyası yapılamadı.</div>}
-    </Section>
-    <Section no={4} title={sections[3][0]}><SummaryView data={{ ...data.summary, rows }} /><SummaryTable rows={rows} data={data.summary} compact /></Section>
-    <Section no={5} title={sections[4][0]} note={`Dönem: ${dt(data.weekly.meta.from)} → ${dt(data.weekly.meta.to)}. Her uçta o anda geçerli güvenilir gözlem kullanılır.`}><WeeklyView rows={data.weekly.rows} /><WeeklyTable rows={data.weekly.rows} /></Section>
+    {has('comparison') && <Section no={has('comparison')!.no} title={has('comparison')!.title}><ComparisonView rows={rows} /><ComparisonTable rows={rows} /></Section>}
+    {has('cheapest') && <Section no={has('cheapest')!.no} title={has('cheapest')!.title}><CheapestView rows={data.cheapest.rows} /><CheapestTable rows={data.cheapest.rows} /></Section>}
+    {has('seller') && <Section no={has('seller')!.no} title={has('seller')!.title} note={data.sellerDefaulted ? 'Satıcı seçilmediği için en çok onaylı eşleşmesi olan rakip kullanıldı. Başka satıcılar için rapor filtresinden satıcıları işaretleyin.' : undefined}>
+      {sellers.length ? sellers.map((sl, i) => <div key={sl.sourceId} className={i ? 'rk-seller-next' : undefined}>{sellers.length > 1 && <h3 className="rk-seller-h">{sl.name}</h3>}<SellerView rows={sl.rows} /><SellerTable rows={sl.rows} /></div>)
+        : <div className="rk-none">Onaylı eşleşmesi olan rakip bulunmadığından satıcı kıyası yapılamadı.</div>}
+    </Section>}
+    {has('summary') && <Section no={has('summary')!.no} title={has('summary')!.title}><SummaryView data={{ ...data.summary, rows }} /><SummaryTable rows={rows} data={data.summary} compact /></Section>}
+    {has('weekly') && <Section no={has('weekly')!.no} title={has('weekly')!.title} note={`Dönem: ${dt(data.weekly.meta.from)} → ${dt(data.weekly.meta.to)}. Her uçta o anda geçerli güvenilir gözlem kullanılır.`}><WeeklyView rows={data.weekly.rows} /><WeeklyTable rows={data.weekly.rows} /></Section>}
   </div>;
 }
 

@@ -44,7 +44,7 @@ export class ReportsController {
     const f = parseFilters(q); const xlsx = q.format === 'xlsx';
     if (name === 'overview') { if (xlsx) throw httpErr(400, 'Genel özet raporu için Excel çıktısı yok; PDF indirebilirsiniz.', 'xlsx_unsupported'); const to = q.to ? new Date(q.to) : undefined; const from = q.from ? new Date(q.from) : undefined;
       if ((to && isNaN(to.getTime())) || (from && isNaN(from.getTime()))) throw httpErr(400, 'Tarih geçersiz.', 'validation');
-      return res.json(await overview(this.db, u.orgId, f, { sellerSourceId: q.sellerSourceId || undefined, from, to })); }
+      return res.json(await overview(this.db, u.orgId, f, { sellerSourceIds: [...(q.sellerSourceIds ?? '').split(','), q.sellerSourceId ?? ''].map((x) => x.trim()).filter(Boolean), from, to })); }
     const send = async (title: string, meta: any, cols: XlsxCol[], rows: any[], json: any) => {
       if (!xlsx) return res.json(json);
       const buf = await toXlsx(title, metaLines(meta), cols, rows);
