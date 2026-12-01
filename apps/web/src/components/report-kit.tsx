@@ -66,6 +66,15 @@ export function SplitBars({ rows, a, b }: { rows: { label: string; a: number; b:
   </div>;
 }
 
+/** Tek seri yatay çubuklar (ör. rakip başına ürün sayısı). */
+export function Bars({ rows, color, format }: { rows: { label: string; sub?: string; value: number }[]; color: string; format?: (v: number) => string }) {
+  const max = Math.max(1, ...rows.map((r) => r.value)); const f = format ?? ((v: number) => String(v));
+  return <div className="rk-rows">{rows.map((r) => <div className="rk-row" key={r.label}>
+    <div className="rk-lab" title={r.label}>{r.label}{r.sub && <small>{r.sub}</small>}</div>
+    <div className="rk-plot"><i className="rk-b" style={{ left: 0, width: `${(r.value / max) * 100}%`, background: color }} /></div>
+    <div className="rk-val">{f(r.value)}</div></div>)}</div>;
+}
+
 export function Insights({ items }: { items: string[] }) {
   return <section className="rk-card rk-insights"><h3>Özet yorum</h3><ul>{items.map((s, i) => <li key={i}>{s}</li>)}</ul><div className="sub">Yorumlar rapordaki verilerden kurallarla otomatik üretilir.</div></section>;
 }
