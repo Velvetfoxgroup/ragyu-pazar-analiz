@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { Shell, useLoad, Err, Loading, useMe, can, LinkBadge, RunBadge } from '@/components/ui';
 import { dt, ago, pct, n } from '@/lib/format';
 
-const ALERT_LABEL: Record<string, string> = { price_jump: 'Fiyat sıçraması', qty_doubt: 'Gramaj şüphesi', match_issue: 'Eşleşme sorunu', scrape_failing: 'Toplama hatası', stale_source: 'Güncel olmayan kaynak', content_mismatch: 'Ürün içeriği uyuşmuyor' };
+const ALERT_LABEL: Record<string, string> = { price_jump: 'Fiyat sıçraması', qty_doubt: 'Gramaj şüphesi', match_issue: 'Eşleşme sorunu', scrape_failing: 'Toplama hatası', stale_source: 'Güncel olmayan kaynak', content_mismatch: 'Ürün içeriği uyuşmuyor', own_price_failing: 'Ragyu fiyatı okunamadı', own_price_jump: 'Ragyu fiyat sıçraması (onay bekliyor)' };
 
 function Inner() {
   const me = useMe(); const { data: w, error, loading, reload } = useLoad(() => api('/worklist'), []); const [msg, setMsg] = useState<string | null>(null);

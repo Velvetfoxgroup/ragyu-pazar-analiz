@@ -680,3 +680,74 @@ describe('Ürün düzenleme paneli (kalem simgesi)', () => {
     expect(await names()).toEqual({ site_names: ['Elle Girilen Ad', t2], auto_site_names: [t2] });
   });
 });
+
+describe('Ragyu fiyatı kendi sitesinden (ragyu.com.tr URL’leri)', () => {
+  const ragyuPage = (price: string, title: string, qty = '') => page(price, title, qty ? `<span class="pSatisBirimi">${qty}</span>` : '');
+  let vid: string; let pid: string; let ownId: string; let oldOwn: string | undefined;
+  const fx = (html: string, status = 200) => async () => ({ status, body: html, finalUrl: '', contentType: 'text/html' });
+  beforeAll(() => { oldOwn = process.env.OWN_DOMAINS; process.env.OWN_DOMAINS = 'localhost,ragyu.com.tr'; });
+  afterAll(() => { if (oldOwn === undefined) delete process.env.OWN_DOMAINS; else process.env.OWN_DOMAINS = oldOwn; });
+
+  it('CSV’den ürün koduyla eşler; rakip satırları atlar; tekrar yüklemede çoğaltmaz', async () => {
+    const r = await post(editor, '/api/products', { code: 'OWN-1', name: 'Kuzu Küşleme', brand: 'Ragyu', variants: [{ sku: 'OWN-1-1KG', packQty: 1, packUnit: 'kg', price: 2750 }] });
+    pid = r.body.id; vid = (await editor.get(`/api/products/${pid}`)).body.variants[0].variant.id;
+    pages.set('/kuzu-kusleme', { html: ragyuPage('3100,00', 'Kuzu Küşleme') });
+    const csv = `ID,Product Code,Product Name,Seller Name,Seller URL\nx,OWN-1,Kuzu,localhost,${base}/kuzu-kusleme\nx,OWN-1,Kuzu,tazedirekt.com,https://www.tazedirekt.com/x\nx,YOK-9,Y,localhost,${base}/y\n`;
+    const a = await editor.post('/api/catalog/import-own-urls').set(H).attach('file', Buffer.from(csv), 'u.csv');
+    expect(a.status).toBe(201); expect(a.body.created).toBe(1); expect(a.body.skipped).toHaveLength(1); expect(a.body.errors).toHaveLength(1);
+    const b = await editor.post('/api/catalog/import-own-urls').set(H).attach('file', Buffer.from(csv), 'u.csv');
+    expect(b.body.created).toBe(0);
+    ownId = (await editor.get(`/api/products/${pid}`)).body.variants[0].ownUrls[0].id;
+    // henüz okunmadı: katalog fiyatı geçerli, uyarı var
+    const row = (await editor.get('/api/reports/comparison').query({ q: 'OWN-1' })).body.rows.find((x: any) => x.variantId === vid);
+    expect(Number(row.ownPrice)).toBe(2750); expect(row.ownPriceWarning).toMatch(/henüz okunmadı/);
+  });
+
+  it('site fiyatı katalog fiyatının yerine geçer; geçmiş korunur; kg bazı ve katalog yeniden yüklemesi ezmez', async () => {
+    const r = await post(editor, `/api/own-urls/${ownId}/check-now`);
+    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300); expect(r.body.status).toBe('ok'); expect(r.body.priceChanged).toBe(true);
+    const row = (await editor.get('/api/reports/comparison').query({ q: 'OWN-1' })).body.rows.find((x: any) => x.variantId === vid);
+    expect(Number(row.ownPrice)).toBe(3100); expect(Number(row.ownUnitPrice)).toBe(3100); expect(row.ownPriceSource).toBe('url'); expect(row.ownPriceWarning).toBeNull();
+    const d = (await editor.get(`/api/products/${pid}`)).body.variants[0];
+    expect(d.ownHistory.map((h: any) => Number(h.price))).toEqual([3100, 2750]);
+    // eski katalog dosyasını yeniden yüklemek site fiyatını eski değere çevirmez
+    await editor.post('/api/catalog/import').set(H).attach('file', Buffer.from('kod;ad;sku;paket_miktari;birim;fiyat_try\nOWN-1;Kuzu Küşleme;OWN-1-1KG;1;kg;2750\n'), 'k.csv');
+    expect(Number((await editor.get(`/api/products/${pid}`)).body.variants[0].variant.price)).toBe(3100);
+  });
+
+  it('sayfa gramajı farklıysa varyant paketine ölçeklenir; çoklu adreste en düşük kullanılır', async () => {
+    const { runOwnCheck } = await import('@ragyu/core');
+    const db = getPool();
+    const second = await post(editor, `/api/variants/${vid}/own-urls`, { url: `${base}/kuzu-kusleme-500` });
+    expect(second.status).toBeLessThan(300);
+    expect((await post(editor, `/api/variants/${vid}/own-urls`, { url: `${base}/kuzu-kusleme-500` })).status).toBe(409);
+    const r = await runOwnCheck(db, second.body.id, { fetcher: fx(ragyuPage('1.500,00', 'Kuzu Küşleme 500 g', '500 gr')) });
+    expect(r.status).toBe('ok'); expect(r.variantPrice).toBe('3000');          // 1500 TL / 500 g → 3000 TL/kg
+    expect(Number((await editor.get(`/api/products/${pid}`)).body.variants[0].variant.price)).toBe(3000); // en düşük
+  });
+
+  it('okunamazsa eski fiyat kalır ve uyarı görünür; sıçrama onaya düşer ve onaylanınca uygulanır', async () => {
+    const { runOwnCheck } = await import('@ragyu/core'); const db = getPool();
+    const get = async () => (await editor.get(`/api/products/${pid}`)).body.variants[0];
+    const bad = await runOwnCheck(db, ownId, { fetcher: fx('<html>fiyat yok</html>') });
+    expect(bad.status).toBe('error'); expect(Number((await get()).variant.price)).toBe(3000);   // 3100 adresi okunamıyor, diğer adres 3000 veriyor
+    const e500 = await runOwnCheck(db, ownId, { fetcher: fx('hata', 503) }); expect(e500.status).toBe('error');
+    const row = (await editor.get('/api/reports/comparison').query({ q: 'OWN-1' })).body.rows.find((x: any) => x.variantId === vid);
+    expect(row.ownPriceWarning).toMatch(/okunamadı/);
+    const jump = await runOwnCheck(db, ownId, { fetcher: fx(ragyuPage('9000,00', 'Kuzu Küşleme')) });
+    expect(jump.status).toBe('review'); expect(Number((await get()).variant.price)).toBe(3000);
+    expect((await post(editor, `/api/own-urls/${ownId}/accept`)).status).toBe(403);
+    expect((await post(approver, `/api/own-urls/${ownId}/accept`)).status).toBeLessThan(300);
+    expect((await get()).ownUrls.find((o: any) => o.id === ownId).last_price).toBe('9000.0000');
+    expect(Number((await get()).variant.price)).toBe(3000);   // diğer adres hâlâ daha düşük
+    await patch(editor, `/api/own-urls/${ownId}`, { active: false });
+    expect((await get()).ownUrls.find((o: any) => o.id === ownId).active).toBe(false);
+  });
+
+  it('worker sırası: zamanı gelen adresleri seçer', async () => {
+    const { claimDueOwn } = await import('@ragyu/core'); const db = getPool();
+    await db.query('UPDATE own_urls SET next_check_at=now() - interval \'1 minute\' WHERE active');
+    expect((await claimDueOwn(db, 10)).length).toBeGreaterThan(0);
+    expect(await claimDueOwn(db, 10)).toHaveLength(0);
+  });
+});

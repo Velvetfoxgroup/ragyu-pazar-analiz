@@ -1,4 +1,4 @@
-import { getPool, migrate, runCheck, claimDue, refreshStaleAlerts, Worker, makeQueue, redisConnection, SCRAPE_QUEUE, ScrapeJob } from '@ragyu/core';
+import { getPool, migrate, runCheck, claimDue, claimDueOwn, runOwnCheck, refreshStaleAlerts, Worker, makeQueue, redisConnection, SCRAPE_QUEUE, ScrapeJob } from '@ragyu/core';
 
 /**
  * Bağımsız veri toplama işçisi: API'den ayrı süreçtir, yeniden başlatılabilir.
@@ -21,6 +21,19 @@ async function main() {
       if (due.length) console.log(`[scheduler] ${due.length} iş kuyruğa alındı`);
     } catch (e: any) { console.error('[scheduler]', e.message); }
   };
+  // Ragyu'nun kendi ürün sayfaları: güncel satış fiyatı buradan okunur. Tek siteye yük bindirmemek için sırayla ve araya bekleme koyarak.
+  let ownBusy = false;
+  const ownTick = async () => {
+    if (ownBusy) return; ownBusy = true;
+    try {
+      const due = await claimDueOwn(db, Number(process.env.OWN_SCHEDULER_BATCH ?? 20));
+      for (const d of due) {
+        try { const r = await runOwnCheck(db, d.id); console.log(`[own] ${d.id} → ${r.status}${r.priceChanged ? ' (fiyat güncellendi)' : ''}`); }
+        catch (e: any) { console.error('[own]', d.id, e.message); }
+        await new Promise((r) => setTimeout(r, Number(process.env.OWN_REQUEST_GAP_MS ?? 2000)));
+      }
+    } catch (e: any) { console.error('[own-scheduler]', e.message); } finally { ownBusy = false; }
+  };
   const housekeeping = async () => {
     try {
       await refreshStaleAlerts(db);
@@ -28,10 +41,11 @@ async function main() {
       await db.query(`DELETE FROM login_attempts WHERE at < now() - interval '1 day'`);
     } catch (e: any) { console.error('[housekeeping]', e.message); }
   };
-  await tick(); await housekeeping();
+  await tick(); await housekeeping(); void ownTick();
+  const t3 = setInterval(ownTick, 60_000);
   const t1 = setInterval(tick, 60_000); const t2 = setInterval(housekeeping, 10 * 60_000);
   console.log('Veri toplama işçisi çalışıyor.');
-  const stop = async () => { clearInterval(t1); clearInterval(t2); await worker.close(); await queue.close(); process.exit(0); };
+  const stop = async () => { clearInterval(t1); clearInterval(t2); clearInterval(t3); await worker.close(); await queue.close(); process.exit(0); };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

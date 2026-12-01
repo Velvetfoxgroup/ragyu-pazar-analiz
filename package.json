@@ -9,6 +9,7 @@
   "scripts": {
     "build": "npm run build -w @ragyu/core && npm run build -w @ragyu/api && npm run build -w @ragyu/worker && npm run build -w @ragyu/web",
     "migrate": "tsx packages/core/src/cli/migrate.ts",
+    "own-urls:import": "tsx packages/core/src/cli/own-urls-import.ts",
     "adapter:test": "tsx packages/core/src/cli/adapter-test.ts",
     "seed:demo": "tsx apps/sample-site/seed.ts",
     "demo:temizle": "tsx packages/core/src/cli/demo-temizle.ts",
