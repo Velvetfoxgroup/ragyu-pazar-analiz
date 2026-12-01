@@ -33,7 +33,7 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
   const now = opts.now ?? (() => new Date());
   const { rows } = await db.query(
     `SELECT t.*, s.adapter_key, s.config AS source_config, s.min_interval_ms, s.check_interval_minutes, s.name AS source_name,
-            cp.title AS cp_title, cp.attrs AS cp_attrs
+            cp.title AS cp_title, cp.title_auto AS cp_title_auto, cp.attrs AS cp_attrs
        FROM tracked_urls t JOIN sources s ON s.id=t.source_id JOIN competitor_products cp ON cp.id=t.competitor_product_id
       WHERE t.id=$1`, [trackedUrlId]);
   if (!rows.length) throw new Error('İzlenen URL bulunamadı');
@@ -161,6 +161,10 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
 
   if (!expected && qty && qtySource === 'page') {
     await db.query(`UPDATE competitor_products SET attrs = attrs || $2::jsonb WHERE id=$1`, [t.competitor_product_id, JSON.stringify({ pack_qty: qty.qty, pack_unit: qty.unit })]);
+  }
+  // URL'den türetilmiş başlık (title_auto) sayfadaki gerçek başlıkla değiştirilir; içerik çelişkisi varsa dokunulmaz.
+  if (t.cp_title_auto && ex.title && ex.title !== t.cp_title && !mm.length && quality !== 'invalid') {
+    await db.query(`UPDATE competitor_products SET title=$2 WHERE id=$1`, [t.competitor_product_id, ex.title.slice(0, 300)]);
   }
   const status = quality === 'ok' ? 'ok' : 'review';
   await db.query(`UPDATE scrape_runs SET status=$2, finished_at=now(), http_status=$3, extracted=$4 WHERE id=$1`, [runId, status, res.status, JSON.stringify({ ...ex, reasons })]);

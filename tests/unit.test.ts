@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import http from 'node:http';
-import { unitPrice, multiplier, toBase, parsePrice, parseQtyFromText, formatTRY, findMismatches, classifyPosition, validateUrlSyntax, isPrivateIp, safeFetch, can, hashPassword, verifyPassword, passwordProblem, analyzePack, genericHtmlAdapter, ornekMarketAdapter, Decimal } from '@ragyu/core';
+import { unitPrice, multiplier, toBase, parsePrice, parseQtyFromText, formatTRY, findMismatches, similarity, classifyPosition, validateUrlSyntax, isPrivateIp, safeFetch, can, hashPassword, verifyPassword, passwordProblem, analyzePack, genericHtmlAdapter, ornekMarketAdapter, Decimal } from '@ragyu/core';
 
 describe('birim ve gramaj hesabı', () => {
   it('400 g / 320 TL = 800 TL/kg', () => { expect(unitPrice('320', '400', 'g')!.value.toString()).toBe('800'); });
@@ -27,6 +27,21 @@ describe('eşleşme uyuşmazlıkları', () => {
   });
   it('kıyma ile dana kıyma ilişkisi: işlenme biçimi çelişkisi', () => {
     expect(findMismatches({ title: 'Dana Kuşbaşı' }, { title: 'Dana Köfte' }).some((x) => x.field === 'İşlenme biçimi')).toBe(true);
+  });
+});
+
+describe('site adları ile eşleştirme', () => {
+  const site = 'Antrikot Dry Aged Prime Plus, BMS 3-4, Grade Quality A3 (450-500 Gr)';
+  it('site adı girilince rakip başlığıyla birebir eşleşir', () => {
+    const base = similarity({ title: 'Özel Seri Antrikot 500 g' }, { title: site });
+    const withAlias = similarity({ title: 'Özel Seri Antrikot 500 g', aliases: [site] }, { title: site });
+    expect(withAlias.score).toBe(1);
+    expect(withAlias.score).toBeGreaterThan(base.score);
+  });
+  it('site adı yanlış ürüne ait çelişkiyi gizlemez, asıl ad yine denenir', () => {
+    const r = similarity({ title: 'Dana Kuşbaşı', aliases: ['Kuzu Pirzola'] }, { title: 'Dana Kuşbaşı 500 g' });
+    expect(r.mismatches).toEqual([]);
+    expect(r.score).toBeGreaterThan(0.5);
   });
 });
 

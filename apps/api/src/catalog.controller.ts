@@ -32,6 +32,7 @@ const productEdit = z.object({
   category: optText('Kategori', 80), subcategory: optText('Alt kategori', 80), brand: optText('Marka', 80),
   imageUrl: z.preprocess(emptyToNull, z.string().url('Görsel adresi geçerli bir adres olmalı (https://…).').max(2000, 'Görsel adresi çok uzun.').refine((u) => /^https?:\/\//i.test(u), 'Görsel adresi http veya https ile başlamalı.').nullable().optional()),
   active: z.boolean({ error: 'Durum geçersiz.' }).optional(),
+  siteNames: z.array(z.string({ error: 'Site adı metin olmalı.' }).trim().max(250, 'Site adı en fazla 250 karakter olabilir.')).max(20, 'En fazla 20 site adı girilebilir.').optional(),
   variants: z.array(editVariant).max(50, 'Çok fazla varyant gönderildi.').optional(),
 });
 const bulkEditIn = z.object({
@@ -55,11 +56,11 @@ const num = (x: unknown) => (x === null || x === undefined ? null : new Decimal(
 export async function refreshLinkMismatches(c: any, orgId: string, variantIds: string[]) {
   if (!variantIds.length) return;
   const rows = (await c.query(
-    `SELECT l.id, v.pack_qty, v.pack_unit, p.name, p.brand, p.attrs AS p_attrs, cp.title, cp.brand AS cp_brand, cp.attrs AS cp_attrs
+    `SELECT l.id, v.pack_qty, v.pack_unit, p.name, p.site_names, p.brand, p.attrs AS p_attrs, cp.title, cp.brand AS cp_brand, cp.attrs AS cp_attrs
        FROM product_links l JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id JOIN competitor_products cp ON cp.id=l.competitor_product_id
       WHERE l.org_id=$1 AND l.variant_id = ANY($2)`, [orgId, variantIds])).rows;
   for (const r of rows) {
-    const mm = findMismatches({ title: r.name, brand: r.brand, attrs: r.p_attrs, packQty: r.pack_qty, packUnit: r.pack_unit }, { title: r.title, brand: r.cp_brand, attrs: r.cp_attrs, packQty: r.cp_attrs?.pack_qty, packUnit: r.cp_attrs?.pack_unit });
+    const mm = findMismatches({ title: r.name, aliases: r.site_names, brand: r.brand, attrs: r.p_attrs, packQty: r.pack_qty, packUnit: r.pack_unit }, { title: r.title, brand: r.cp_brand, attrs: r.cp_attrs, packQty: r.cp_attrs?.pack_qty, packUnit: r.cp_attrs?.pack_unit });
     await c.query('UPDATE product_links SET mismatches=$2, updated_at=now() WHERE id=$1', [r.id, JSON.stringify(mm)]);
   }
 }
@@ -174,7 +175,7 @@ export class CatalogController {
   /** Düzenleme panelinin verisi: ürün + tüm varyantları (karşılaştırma hesaplamadan, hafif). */
   @Perm('catalog:write') @Get('products/:id/edit')
   async editData(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    const p = (await this.db.query('SELECT id, code, name, category, subcategory, brand, image_url, active FROM products WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
+    const p = (await this.db.query('SELECT id, code, name, site_names, category, subcategory, brand, image_url, active FROM products WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
     if (!p) throw httpErr(404, 'Ürün bulunamadı.', 'not_found');
     const variants = (await this.db.query('SELECT id, sku, pack_qty, pack_unit, price, barcode, active FROM product_variants WHERE product_id=$1 ORDER BY pack_qty, sku', [id])).rows;
     return { product: p, variants: variants.map((v) => ({ ...v, pack: analyzePack(p.name, v.pack_qty, v.pack_unit) })) };
@@ -317,6 +318,10 @@ export class CatalogController {
       if (b.name !== undefined) next.name = b.name;
       for (const [k, col] of [['category', 'category'], ['subcategory', 'subcategory'], ['brand', 'brand'], ['imageUrl', 'image_url']] as const) if (has(k)) next[col] = (b as any)[k] ?? null;
       if (b.active !== undefined) next.active = b.active;
+      if (b.siteNames !== undefined) {
+        const seen = new Set<string>(); const names = b.siteNames.map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => x && !seen.has(x.toLocaleLowerCase('tr-TR')) && seen.add(x.toLocaleLowerCase('tr-TR')));
+        if (JSON.stringify(names) !== JSON.stringify(cur.site_names ?? [])) { changes['urun.site_names'] = { from: cur.site_names ?? [], to: names }; await c.query('UPDATE products SET site_names=$3, updated_at=now() WHERE id=$1 AND org_id=$2', [id, u.orgId, names]); }
+      }
       const cols = Object.keys(next).filter((col) => (cur[col] ?? null) !== next[col]);
       for (const col of cols) changes[`urun.${col}`] = { from: cur[col] ?? null, to: next[col] };
       if (cols.length) await c.query(`UPDATE products SET ${cols.map((col, i) => `${col}=$${i + 3}`).join(', ')}, updated_at=now() WHERE id=$1 AND org_id=$2`, [id, u.orgId, ...cols.map((col) => next[col])]);
@@ -351,7 +356,8 @@ export class CatalogController {
           changes[`${label}.price`] = { from: num(v.price), to: num(vin.price) };
         }
       }
-      if (touched.length || changes['urun.name'] || changes['urun.brand']) await refreshLinkMismatches(c, u.orgId, touched.length && !changes['urun.name'] && !changes['urun.brand'] ? touched : vs.map((x) => x.id));
+      const prodTouched = changes['urun.name'] || changes['urun.brand'] || changes['urun.site_names'];
+      if (touched.length || prodTouched) await refreshLinkMismatches(c, u.orgId, touched.length && !prodTouched ? touched : vs.map((x) => x.id));
     });
     if (Object.keys(changes).length) await auditFrom(this.db, u, 'product.updated', 'product', id, { changes });
     return { ok: true, changed: Object.keys(changes), warnings };

@@ -635,4 +635,23 @@ describe('Ürün düzenleme paneli (kalem simgesi)', () => {
     expect(JSON.stringify((await admin.get('/api/audit').query({ action: 'variant.updated' })).body)).toContain(a);
     expect(b).toBeTruthy();
   });
+
+  it('site adları: kaydedilir, uyuşmazlık/öneri hesabına girer; URL’den türetilen rakip başlık ilk taramada sayfadaki gerçek başlıkla değişir', async () => {
+    const real = 'Antrikot Dry Aged Prime Plus, BMS 3-4, Grade Quality A3 (450-500 Gr)';
+    const r = await post(editor, '/api/products', { code: 'SN-1', name: 'Özel Seri Antrikot', brand: 'Ragyu', variants: [{ sku: 'SN-1-A', packQty: 500, packUnit: 'g', price: 900 }] });
+    expect(r.status).toBe(201); const pid2 = r.body.id;
+    const e = await patch(editor, `/api/products/${pid2}`, { siteNames: [`  ${real} `, real.toLowerCase(), '', 'Dry Aged Antrikot'] });
+    expect(e.status).toBe(200); expect(e.body.changed).toContain('urun.site_names');
+    expect((await editor.get(`/api/products/${pid2}/edit`)).body.product.site_names).toEqual([real, 'Dry Aged Antrikot']);
+    expect((await patch(editor, `/api/products/${pid2}`, { siteNames: new Array(21).fill('x') })).status).toBe(400);
+    expect((await patch(viewer, `/api/products/${pid2}`, { siteNames: ['x'] })).status).toBe(403);
+    const vid = (await editor.get(`/api/products/${pid2}/edit`)).body.variants[0].id;
+    pages.set('/ozel-seri-antrikot-500gr', { html: page('450.00', real) });
+    const u = await post(editor, `/api/variants/${vid}/urls`, { url: `${base}/ozel-seri-antrikot-500gr` });
+    expect(u.status).toBe(201);
+    const db = getPool();
+    expect((await db.query('SELECT title FROM competitor_products WHERE id=(SELECT competitor_product_id FROM tracked_urls WHERE id=$1)', [u.body.trackedUrlId])).rows[0].title).toBe('ozel seri antrikot 500gr');
+    const c = await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`); expect(c.body.status).toBe('ok');
+    expect((await db.query('SELECT title FROM competitor_products WHERE id=(SELECT competitor_product_id FROM tracked_urls WHERE id=$1)', [u.body.trackedUrlId])).rows[0].title).toBe(real);
+  });
 });

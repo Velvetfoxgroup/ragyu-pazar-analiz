@@ -13,7 +13,7 @@ export function ProductEditPanel({ productId, variantId, onClose, onSaved }: { p
   const [f, setF] = useState<any>(null); const [vs, setVs] = useState<any[]>([]); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [warn, setWarn] = useState<string[]>([]);
   useEffect(() => {
     if (!data) return; const p = data.product;
-    setF({ name: p.name, category: str(p.category), subcategory: str(p.subcategory), brand: str(p.brand), imageUrl: str(p.image_url), active: p.active });
+    setF({ name: p.name, category: str(p.category), subcategory: str(p.subcategory), brand: str(p.brand), imageUrl: str(p.image_url), active: p.active, siteNames: (p.site_names ?? []).join('\n') });
     setVs(data.variants.map((v: any) => ({ id: v.id, sku: v.sku, packQty: dec(v.pack_qty), packUnit: v.pack_unit, price: dec(v.price), barcode: str(v.barcode), active: v.active, pack: v.pack })));
   }, [data]);
   useEffect(() => { const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
@@ -30,7 +30,7 @@ export function ProductEditPanel({ productId, variantId, onClose, onSaved }: { p
     setBusy(true);
     try {
       const r = await api<any>(`/products/${productId}`, { method: 'PATCH', body: {
-        name: f.name, category: f.category, subcategory: f.subcategory, brand: f.brand, imageUrl: f.imageUrl, active: f.active,
+        name: f.name, category: f.category, subcategory: f.subcategory, brand: f.brand, imageUrl: f.imageUrl, active: f.active, siteNames: f.siteNames.split('\n').map((x: string) => x.trim()).filter(Boolean),
         variants: vs.map((v) => ({ id: v.id, sku: v.sku, packQty: v.packQty, packUnit: v.packUnit, price: v.price.trim() === '' ? null : v.price, barcode: v.barcode, active: v.active })) } });
       if (r.warnings?.length) { setWarn(r.warnings); onSaved(); } else { onSaved(); onClose(); }
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
@@ -47,6 +47,8 @@ export function ProductEditPanel({ productId, variantId, onClose, onSaved }: { p
         <div className="grid g2"><Field label="Marka"><input style={w} value={f.brand} onChange={set('brand')} /></Field><Field label="Ürün kodu"><input style={w} value={data.product.code} disabled /></Field></div>
         <Field label="Görsel adresi (URL)"><input style={w} value={f.imageUrl} onChange={set('imageUrl')} placeholder="https://…" inputMode="url" />
           <div className="row" style={{ marginTop: 8, flexWrap: 'nowrap', gap: 10 }}><ProductImage src={f.imageUrl} size={80} alt={f.name} /><span className="sub">{f.imageUrl.trim() ? 'Önizleme: görsel burada görünmüyorsa adres yanlış ya da görsele dışarıdan erişilemiyor olabilir. Ürünler listesinde ve ürün sayfasında gösterilir.' : 'Görsel adresi girilirse ürün listesinde ve ürün sayfasında gösterilir.'}</span></div></Field>
+        <Field label="Rakip sitelerdeki adları (her satıra bir ad)"><textarea style={w} rows={3} value={f.siteNames} onChange={set('siteNames')} placeholder={'Antrikot Dry Aged Prime Plus, BMS 3-4, Grade Quality A3 (450-500 Gr)'} />
+          <span className="sub">Bu ürünün rakip sitelerde göründüğü adlar. Otomatik eşleştirme ve uyuşmazlık kontrolü, ürün adının yanında bu adları da dikkate alır; birden fazla ad girebilirsiniz.</span></Field>
         <div className="drawer-sec">Paketler ve fiyat (gramaj)</div>
         <p className="sub">Gramaj değişince Ragyu TL/kg hesabı ve rakip eşleşme uyarıları otomatik güncellenir. Fiyat paket satış fiyatıdır (TRY).</p>
         {vs.map((v, i) => <div key={v.id} className={`vbox ${v.id === variantId ? 'sel' : ''}`}>

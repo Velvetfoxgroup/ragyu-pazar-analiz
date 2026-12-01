@@ -77,7 +77,7 @@ export class CompetitorsController {
   async addUrl(@CurrentUser() u: AuthUser, @Param('variantId') variantId: string, @Body() body: unknown) {
     const b = parse(z.object({ url: z.string().min(8).max(2000), title: z.string().max(200).optional(), expectedQty: z.coerce.number().positive().optional(), expectedUnit: unit.optional(), note: z.string().max(500).optional() }), body);
     const url = checkUrl(b.url);
-    const v = (await this.db.query(`SELECT v.*, p.name AS product_name, p.attrs AS p_attrs, p.brand FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1 AND v.org_id=$2`, [variantId, u.orgId])).rows[0];
+    const v = (await this.db.query(`SELECT v.*, p.name AS product_name, p.attrs AS p_attrs, p.brand, p.site_names FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1 AND v.org_id=$2`, [variantId, u.orgId])).rows[0];
     if (!v) throw httpErr(404, 'Varyant bulunamadı.', 'not_found');
     const dupe = await this.db.query(`SELECT 1 FROM tracked_urls t JOIN product_links l ON l.competitor_product_id=t.competitor_product_id WHERE t.org_id=$1 AND t.active AND t.url=$2 AND l.variant_id=$3`, [u.orgId, url.toString(), variantId]);
     if (dupe.rowCount) throw httpErr(409, 'Bu URL bu ürün için zaten izleniyor.', 'duplicate');
@@ -88,9 +88,10 @@ export class CompetitorsController {
       if (!src) { src = (await c.query(`INSERT INTO sources(org_id,name,domain,adapter_key) VALUES ($1,$2,$3,$4) RETURNING id`, [u.orgId, domain, domain, adapterKeyForHost(domain)])).rows[0]; createdSource = true; }
       const attrs: any = {}; const q = b.expectedQty && b.expectedUnit ? { qty: b.expectedQty, unit: b.expectedUnit } : null;
       if (q) { attrs.pack_qty = String(q.qty); attrs.pack_unit = q.unit; }
+      const titleAuto = !b.title?.trim();
       const title = b.title?.trim() || decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? domain).replace(/[-_]+/g, ' ');
-      const cp = (await c.query(`INSERT INTO competitor_products(org_id,source_id,title,url,attrs,discovered_by) VALUES ($1,$2,$3,$4,$5,'manual') RETURNING id`, [u.orgId, src.id, title, url.toString(), JSON.stringify(attrs)])).rows[0];
-      const mm = findMismatches({ title: v.product_name, brand: v.brand, attrs: v.p_attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title, packQty: q?.qty ?? null, packUnit: q?.unit ?? null });
+      const cp = (await c.query(`INSERT INTO competitor_products(org_id,source_id,title,url,attrs,discovered_by,title_auto) VALUES ($1,$2,$3,$4,$5,'manual',$6) RETURNING id`, [u.orgId, src.id, title, url.toString(), JSON.stringify(attrs), titleAuto])).rows[0];
+      const mm = findMismatches({ title: v.product_name, aliases: v.site_names, brand: v.brand, attrs: v.p_attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title, packQty: q?.qty ?? null, packUnit: q?.unit ?? null });
       // Elle girilen eşleşme de onay akışından geçer; onay yetkisi olan kullanıcı doğrudan onaylayabilir.
       const approve = can(u.role, 'match:approve');
       const link = (await c.query(`INSERT INTO product_links(org_id,variant_id,competitor_product_id,status,origin,mismatches,note,created_by,reviewed_by,reviewed_at) VALUES ($1,$2,$3,$4,'manual',$5,$6,$7,$8,$9) RETURNING id`,
@@ -187,8 +188,9 @@ export class CompetitorsController {
         await tx(this.db, async (c) => {
           let src = (await c.query(`SELECT id FROM sources WHERE org_id=$1 AND lower(domain) IN ($2,$3)`, [u.orgId, domain, 'www.' + domain])).rows[0];
           if (!src) { src = (await c.query(`INSERT INTO sources(org_id,name,domain,adapter_key) VALUES ($1,$2,$2,$3) RETURNING id`, [u.orgId, domain, adapterKeyForHost(domain)])).rows[0]; out.sourcesCreated.push(domain); }
-          const title = (cTitle >= 0 && String(r[cTitle] ?? '').trim()) || decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? domain).replace(/[-_]+/g, ' ');
-          const cp = (await c.query(`INSERT INTO competitor_products(org_id,source_id,title,url,discovered_by) VALUES ($1,$2,$3,$4,'import') RETURNING id`, [u.orgId, src.id, title, url.toString()])).rows[0];
+          const given = cTitle >= 0 ? String(r[cTitle] ?? '').trim() : '';
+          const title = given || decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? domain).replace(/[-_]+/g, ' ');
+          const cp = (await c.query(`INSERT INTO competitor_products(org_id,source_id,title,url,discovered_by,title_auto) VALUES ($1,$2,$3,$4,'import',$5) RETURNING id`, [u.orgId, src.id, title, url.toString(), !given])).rows[0];
           await c.query(`INSERT INTO product_links(org_id,variant_id,competitor_product_id,status,origin,note,created_by) VALUES ($1,$2,$3,'review','manual','Toplu URL içe aktarma',$4)`, [u.orgId, v[0].id, cp.id, u.id]);
           await c.query(`INSERT INTO tracked_urls(org_id,source_id,competitor_product_id,url,origin,active,created_by) VALUES ($1,$2,$3,$4,'manual',$5,$6)`, [u.orgId, src.id, cp.id, url.toString(), isActive, u.id]);
         });
@@ -227,7 +229,7 @@ export class CompetitorsController {
     if (cCode < 0 || cUrl < 0 || cName < 0) throw httpErr(400, 'Başlıklarda SKU (veya Product Code), Suggestion Name ve Suggestion URL sütunları bulunmalı.', 'bad_header');
     const own = (process.env.OWN_DOMAINS ?? 'ragyu.com.tr').split(',').map((d) => d.trim().toLowerCase());
     const variants = new Map<string, any>();
-    const vrows = (await this.db.query(`SELECT v.id, v.sku, v.pack_qty, v.pack_unit, p.code, p.name, p.brand, p.attrs FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.org_id=$1`, [u.orgId])).rows;
+    const vrows = (await this.db.query(`SELECT v.id, v.sku, v.pack_qty, v.pack_unit, p.code, p.name, p.brand, p.attrs, p.site_names FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.org_id=$1`, [u.orgId])).rows;
     for (const v of vrows) { variants.set(String(v.sku).toLowerCase(), v); variants.set(String(v.code).toLowerCase(), v); }
     const out = { total: raw.length - 1, created: 0, belowThreshold: 0, duplicates: 0, errors: [] as { row: number; message: string }[], sourcesCreated: [] as string[] };
     for (let i = 1; i < raw.length; i++) {
@@ -239,7 +241,7 @@ export class CompetitorsController {
         const url = checkUrl(rawUrl); const domain = hostOf(url);
         if (own.includes(domain)) { out.duplicates++; continue; }
         const q = parseQtyFromText(title);
-        const sim = similarity({ title: v.name, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title, packQty: q ? String(q.qty) : null, packUnit: q?.unit ?? null });
+        const sim = similarity({ title: v.name, aliases: v.site_names, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title, packQty: q ? String(q.qty) : null, packUnit: q?.unit ?? null });
         // Gramaj farkı tek başına elemez (TL/kg ile kıyaslanır); ürün çelişkisi puanı düşürür.
         if (sim.score < minScore) { out.belowThreshold++; continue; }
         const dupe = await this.db.query(`SELECT 1 FROM tracked_urls t JOIN product_links l ON l.competitor_product_id=t.competitor_product_id WHERE t.org_id=$1 AND ${NORM_URL('t.url')} = ${NORM_URL('$2::text')} AND l.variant_id=$3`, [u.orgId, url.toString(), v.id]);
@@ -323,10 +325,10 @@ export class CompetitorsController {
   @Perm('match:write') @Post('links')
   async createLink(@CurrentUser() u: AuthUser, @Body() body: unknown) {
     const b = parse(z.object({ variantId: z.string().uuid(), competitorProductId: z.string().uuid(), note: z.string().max(500).optional() }), body);
-    const v = (await this.db.query(`SELECT v.*, p.name, p.brand, p.attrs FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1 AND v.org_id=$2`, [b.variantId, u.orgId])).rows[0];
+    const v = (await this.db.query(`SELECT v.*, p.name, p.brand, p.attrs, p.site_names FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1 AND v.org_id=$2`, [b.variantId, u.orgId])).rows[0];
     const cp = (await this.db.query('SELECT * FROM competitor_products WHERE id=$1 AND org_id=$2', [b.competitorProductId, u.orgId])).rows[0];
     if (!v || !cp) throw httpErr(404, 'Ürün bulunamadı.', 'not_found');
-    const mm = findMismatches({ title: v.name, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title: cp.title, brand: cp.brand, attrs: cp.attrs, packQty: cp.attrs?.pack_qty, packUnit: cp.attrs?.pack_unit });
+    const mm = findMismatches({ title: v.name, aliases: v.site_names, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title: cp.title, brand: cp.brand, attrs: cp.attrs, packQty: cp.attrs?.pack_qty, packUnit: cp.attrs?.pack_unit });
     const r = await this.db.query(`INSERT INTO product_links(org_id,variant_id,competitor_product_id,status,origin,mismatches,note,created_by) VALUES ($1,$2,$3,'review','manual',$4,$5,$6)
       ON CONFLICT (variant_id,competitor_product_id) DO UPDATE SET status='review', mismatches=EXCLUDED.mismatches, updated_at=now() RETURNING id`, [u.orgId, b.variantId, b.competitorProductId, JSON.stringify(mm), b.note ?? null, u.id]);
     await auditFrom(this.db, u, 'link.created', 'link', r.rows[0].id, b);
@@ -352,10 +354,10 @@ export class CompetitorsController {
   async reassign(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     const b = parse(z.object({ variantId: z.string().uuid() }), body);
     const l = (await this.db.query('SELECT * FROM product_links WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
-    const v = (await this.db.query(`SELECT v.*, p.name, p.brand, p.attrs FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1 AND v.org_id=$2`, [b.variantId, u.orgId])).rows[0];
+    const v = (await this.db.query(`SELECT v.*, p.name, p.brand, p.attrs, p.site_names FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1 AND v.org_id=$2`, [b.variantId, u.orgId])).rows[0];
     if (!l || !v) throw httpErr(404, 'Kayıt bulunamadı.', 'not_found');
     const cp = (await this.db.query('SELECT * FROM competitor_products WHERE id=$1', [l.competitor_product_id])).rows[0];
-    const mm = findMismatches({ title: v.name, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title: cp.title, brand: cp.brand, attrs: cp.attrs, packQty: cp.attrs?.pack_qty, packUnit: cp.attrs?.pack_unit });
+    const mm = findMismatches({ title: v.name, aliases: v.site_names, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title: cp.title, brand: cp.brand, attrs: cp.attrs, packQty: cp.attrs?.pack_qty, packUnit: cp.attrs?.pack_unit });
     try {
       await this.db.query(`UPDATE product_links SET variant_id=$2, status='review', mismatches=$3, reviewed_by=NULL, reviewed_at=NULL, updated_at=now() WHERE id=$1`, [id, b.variantId, JSON.stringify(mm)]);
     } catch (e: any) { if (e.code === '23505') throw httpErr(409, 'Bu ürün için bu rakip eşleşmesi zaten var.', 'duplicate'); throw e; }
@@ -367,11 +369,11 @@ export class CompetitorsController {
   @Perm('match:write') @Post('matching/suggest')
   async suggest(@CurrentUser() u: AuthUser) {
     const { rows: cps } = await this.db.query(`SELECT cp.* FROM competitor_products cp WHERE cp.org_id=$1 AND NOT EXISTS (SELECT 1 FROM product_links l WHERE l.competitor_product_id=cp.id)`, [u.orgId]);
-    const { rows: vars } = await this.db.query(`SELECT v.id, v.pack_qty, v.pack_unit, p.name, p.brand, p.attrs FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.org_id=$1 AND v.active AND p.active`, [u.orgId]);
+    const { rows: vars } = await this.db.query(`SELECT v.id, v.pack_qty, v.pack_unit, p.name, p.brand, p.attrs, p.site_names FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.org_id=$1 AND v.active AND p.active`, [u.orgId]);
     let created = 0;
     for (const cp of cps) {
       const q = cp.attrs?.pack_qty ? { qty: cp.attrs.pack_qty, unit: cp.attrs.pack_unit } : parseQtyFromText(cp.title);
-      const scored = vars.map((v) => ({ v, ...similarity({ title: v.name, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title: cp.title, brand: cp.brand, attrs: cp.attrs, packQty: q ? String(q.qty) : null, packUnit: q?.unit ?? null }) }))
+      const scored = vars.map((v) => ({ v, ...similarity({ title: v.name, aliases: v.site_names, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title: cp.title, brand: cp.brand, attrs: cp.attrs, packQty: q ? String(q.qty) : null, packUnit: q?.unit ?? null }) }))
         .filter((s) => s.score >= 0.35).sort((a, b) => b.score - a.score).slice(0, 3);
       for (const s of scored) {
         const r = await this.db.query(`INSERT INTO product_links(org_id,variant_id,competitor_product_id,status,origin,score,mismatches,created_by) VALUES ($1,$2,$3,'suggested','auto',$4,$5,$6) ON CONFLICT DO NOTHING`, [u.orgId, s.v.id, cp.id, s.score.toFixed(3), JSON.stringify(s.mismatches), u.id]);
