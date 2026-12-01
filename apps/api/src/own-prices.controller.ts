@@ -67,10 +67,10 @@ export class OwnPricesController {
 
   /** Tüm aktif Ragyu sayfalarını şimdi okumaya sıraya koyar (yalnızca yönetici). Okumayı işçi sırayla ve araya bekleme koyarak yapar. */
   @Perm('source:manage') @Post('own-urls/check-all')
-  async checkAll(@CurrentUser() u: AuthUser) {
-    let r;
-    try { r = await startOwnBulkCheck(this.db, u.orgId, u.id); } catch (e: any) { throw httpErr(400, e.message, 'nothing_to_check'); }
-    if (r.started) await auditFrom(this.db, u, 'own_url.check_all', 'own_bulk_run', r.status.runId, { total: r.status.total });
+  async checkAll(@CurrentUser() u: AuthUser, @Body() body: any) {
+    let r; const refreshImages = body?.refreshImages === true;
+    try { r = await startOwnBulkCheck(this.db, u.orgId, u.id, { refreshImages }); } catch (e: any) { throw httpErr(400, e.message, 'nothing_to_check'); }
+    if (r.started) await auditFrom(this.db, u, 'own_url.check_all', 'own_bulk_run', r.status.runId, { total: r.status.total, refreshImages });
     return r;
   }
 
@@ -81,10 +81,10 @@ export class OwnPricesController {
   }
 
   @Perm('check:run') @Post('own-urls/:id/check-now')
-  async checkNow(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+  async checkNow(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: any) {
     await this.mine(u, id);
     await auditFrom(this.db, u, 'own_url.check_now', 'own_url', id, {});
-    return runOwnCheck(this.db, id, { userId: u.id });
+    return runOwnCheck(this.db, id, { userId: u.id, refreshImages: body?.refreshImages === true });
   }
 
   /** Sıçrama nedeniyle onay bekleyen yeni site fiyatını kabul eder. */

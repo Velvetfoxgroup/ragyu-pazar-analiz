@@ -96,3 +96,33 @@ function once(u: URL, o: { timeoutMs: number; maxBytes: number; allow: string[];
     req.end();
   });
 }
+
+export interface ImageProbe { ok: boolean; reason?: string }
+/**
+ * Görsel adresini doğrular: https, genel internet, 2xx, `image/*` içerik tipi, makul boyut (varsayılan en çok 10 MB).
+ * Yalnızca başlıklara bakar (HEAD); içerik indirilmez. Yönlendirmeler her adımda yeniden doğrulanır.
+ */
+export async function probeImage(rawUrl: string, opts: { timeoutMs?: number; maxBytes?: number; allow?: string[] } = {}): Promise<ImageProbe> {
+  const allow = opts.allow ?? allowedHostsFromEnv(); const maxBytes = opts.maxBytes ?? 10 * 1024 * 1024; const timeoutMs = opts.timeoutMs ?? 8000;
+  let url = rawUrl;
+  try {
+    for (let hop = 0; hop <= 3; hop++) {
+      const u = validateUrlSyntax(url, allow);
+      if (u.protocol !== 'https:') return { ok: false, reason: 'Görsel adresi https olmalı.' };
+      const r = await new Promise<{ status: number; type: string; len: number | null; location?: string }>((resolve, reject) => {
+        const req = https.request(u, { method: 'HEAD', lookup: safeLookup(allow), timeout: timeoutMs, headers: { 'User-Agent': 'RagyuPazarAnaliz/1.0 (+fiyat izleme)', Accept: 'image/*' } }, (res) => {
+          res.resume();
+          const len = res.headers['content-length'] !== undefined ? Number(res.headers['content-length']) : null;
+          resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type'] ?? ''), len: Number.isFinite(len as number) ? len : null, location: res.headers.location ? String(res.headers.location) : undefined });
+        });
+        req.on('timeout', () => req.destroy(new Error('zaman aşımı'))); req.on('error', reject); req.end();
+      });
+      if (r.status >= 300 && r.status < 400 && r.location) { url = new URL(r.location, u).toString(); continue; }
+      if (r.status < 200 || r.status >= 300) return { ok: false, reason: `Görsel sunucusu ${r.status} döndürdü.` };
+      if (!/^image\//i.test(r.type)) return { ok: false, reason: `Görsel içerik tipi geçersiz (${r.type || 'yok'}).` };
+      if (r.len !== null && (r.len <= 0 || r.len > maxBytes)) return { ok: false, reason: `Görsel boyutu uygun değil (${r.len} bayt).` };
+      return { ok: true };
+    }
+    return { ok: false, reason: 'Çok fazla yönlendirme.' };
+  } catch (e: any) { return { ok: false, reason: `Görsele erişilemedi: ${e.message ?? e}` }; }
+}

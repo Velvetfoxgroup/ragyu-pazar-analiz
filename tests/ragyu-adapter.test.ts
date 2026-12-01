@@ -68,3 +68,26 @@ describe('ragyu.com.tr adaptörü', () => {
     expect(e.salePrice).toBe('1200'); expect(e.packQty).toBeNull();
   });
 });
+
+describe('ragyu.com.tr ürün görseli', () => {
+  const U1 = 'https://static.ticimax.cloud/56284/uploads/urunresimleri/buyuk/a-1.jpg', U2 = 'https://static.ticimax.cloud/56284/uploads/urunresimleri/buyuk/a-2.jpg';
+  it('tek ürün: JSON-LD image listesinin ilki alınır', () => {
+    expect(ex(page({ '@type': 'Product', name: 'X', image: [U1, U2], offers: offer('10') })).imageUrl).toBe(U1);
+  });
+  it('ProductGroup: görsel üst düzey image alanından gelir', () => {
+    expect(ex(page({ '@type': 'ProductGroup', name: 'X', image: [U1], hasVariant: [{ '@type': 'Product', name: 'X - 1kg', offers: offer('10') }] })).imageUrl).toBe(U1);
+  });
+  it('JSON-LD görseli yoksa og:image; o da yoksa null; https olmayan reddedilir', () => {
+    expect(ex(page({ '@type': 'Product', name: 'X', offers: offer('10') }, '')).imageUrl).toBeNull();
+    const og = `<html><head><meta property="og:image" content="${U2}"><script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'X', offers: offer('10') })}</script></head></html>`;
+    expect(ex(og).imageUrl).toBe(U2);
+    expect(ex(page({ '@type': 'Product', name: 'X', image: 'http://x.com/a.jpg', offers: offer('10') })).imageUrl).toBeNull();
+  });
+});
+
+describe('ragyu görsel: galeri yedeği', () => {
+  it('JSON-LD görseli yoksa galerinin ilk küçük resmi alınır, cdn-cgi öneki atılır', () => {
+    const html = page({ '@type': 'Product', name: 'X', offers: offer('10') }, '<div class="pinchZoomThumbItem active"><img src="https://static.ticimax.cloud/cdn-cgi/image/width=0,quality=0/56284/uploads/urunresimleri/buyuk/k-1.jpg"></div>');
+    expect(ex(html).imageUrl).toBe('https://static.ticimax.cloud/56284/uploads/urunresimleri/buyuk/k-1.jpg');
+  });
+});

@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import Decimal from 'decimal.js';
-import { safeFetch, FetchResult, UrlBlockedError, validateUrlSyntax } from './ssrf';
+import { safeFetch, FetchResult, UrlBlockedError, validateUrlSyntax, probeImage, ImageProbe } from './ssrf';
 import { getAdapter, Extracted } from './extract';
 import { adapterKeyForHost } from './adapters/sites';
 import { pickRagyuVariant } from './adapters/ragyu';
@@ -13,12 +13,21 @@ import { tx } from './db';
  * adreste hata/uyarı durumu işaretlenir (arayüzde görünür). Fiyat geçmişi (own_price_history) her değişiklikte korunur.
  */
 export type OwnFetcher = (url: string) => Promise<FetchResult>;
-export interface OwnCheckOptions { fetcher?: OwnFetcher; userId?: string | null; now?: () => Date }
+export interface OwnCheckOptions {
+  fetcher?: OwnFetcher; userId?: string | null; now?: () => Date;
+  /** true: ürünün dolu görseli de sayfadakiyle değiştirilir (varsayılan: yalnızca boş görseller doldurulur). */
+  refreshImages?: boolean;
+  /** Görsel adresi doğrulayıcı (testlerde ağsız çalışmak için). */
+  imageProbe?: (url: string) => Promise<ImageProbe>;
+}
+export type OwnImageResult = 'added' | 'updated' | 'kept' | 'none' | 'invalid';
 export interface OwnCheckResult {
   id: string; status: 'ok' | 'review' | 'error'; error?: string; message?: string; checkedAt: string;
   pagePrice?: string | null; variantPrice?: string | null; applied?: boolean; priceChanged?: boolean; httpStatus?: number; qtyNote?: string;
   /** Aralıklı gramaj: fiyat adet fiyatıdır, kg karşılığı orta değerden TAHMİN edildi. priceMin/priceMax aralığın uçlarına göre paket fiyatı. */
   qtyApprox?: boolean; priceMin?: string; priceMax?: string;
+  /** Sayfadan görsel çekme sonucu: eklendi / güncellendi / mevcut görsel korundu / sayfada görsel yok / görsel geçersiz. */
+  image?: OwnImageResult; imageNote?: string;
 }
 
 export const OWN_JUMP_THRESHOLD = () => new Decimal(process.env.OWN_PRICE_JUMP_THRESHOLD ?? '0.5');
@@ -33,6 +42,37 @@ async function alert(db: Pool, orgId: string, type: string, refId: string, messa
 }
 async function resolve(db: Pool, type: string, refId: string) {
   await db.query(`UPDATE alerts SET status='resolved', resolved_at=now() WHERE type=$1 AND ref_id=$2 AND status='open'`, [type, refId]);
+}
+
+/**
+ * Sayfadan okunan görseli ürüne yazar. Kurallar: elle girilmiş/içe aktarılmış görsel EZİLMEZ (yalnızca boş görsel doldurulur),
+ * `force` ile (yönetici "görselleri sayfadan yenile") dolu görsel de değişir. Adres önce doğrulanır (https, görsel içerik tipi, boyut).
+ * Görsel hatası fiyat okumasını asla bozmaz. Görsel adresi olduğu gibi saklanır (arayüz dış adresten gösterir, sunucuya indirilmez).
+ */
+export async function syncOwnImage(db: Pool, o: { id: string; variant_id: string }, candidate: string | null | undefined, opts: { force?: boolean; probe?: (u: string) => Promise<ImageProbe> } = {}): Promise<{ result: OwnImageResult; note?: string }> {
+  let out: { result: OwnImageResult; note?: string } = { result: 'none' };
+  try {
+    const url = (candidate ?? '').trim();
+    if (!url) out = { result: 'none' };
+    else if (url.length > 2000 || !/^https:\/\//i.test(url)) out = { result: 'invalid', note: 'Görsel adresi https değil ya da çok uzun.' };
+    else {
+      const p = (await db.query('SELECT p.id, p.image_url FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id=$1', [o.variant_id])).rows[0];
+      const cur = String(p?.image_url ?? '').trim();
+      if (!p) out = { result: 'none' };
+      else if (cur === url) out = { result: 'kept' };
+      else if (cur && !opts.force) out = { result: 'kept' };
+      else {
+        const pr = await (opts.probe ?? ((u) => probeImage(u)))(url);
+        if (!pr.ok) out = { result: 'invalid', note: pr.reason };
+        else {
+          await db.query('UPDATE products SET image_url=$2, updated_at=now() WHERE id=$1', [p.id, url]);
+          out = { result: cur ? 'updated' : 'added' };
+        }
+      }
+    }
+  } catch (e: any) { out = { result: 'invalid', note: `Görsel işlenemedi: ${e.message ?? e}` }; }
+  await db.query('UPDATE own_urls SET image_result=$2, image_note=$3 WHERE id=$1', [o.id, out.result, out.note ?? null]).catch(() => undefined);
+  return out;
 }
 
 /** Sayfadaki fiyatı varyantın paketine çevirir: sayfa gramajı biliniyorsa kg/l bazında ölçeklenir, yoksa sayfa fiyatı o paketin fiyatı sayılır. */
@@ -97,6 +137,10 @@ export async function runOwnCheck(db: Pool, ownUrlId: string, opts: OwnCheckOpti
   }
   const page = ex.salePrice ? new Decimal(ex.salePrice) : null;
   if (!page || page.lte(0)) return fail('Sayfada fiyat bulunamadı; sayfa yapısı değişmiş olabilir.', res.status);
+  // Görsel: fiyat okuması başarılı olan sayfadan; toplu okumada "yenile" seçildiyse dolu görseller de değişir.
+  const bulkRefresh = o.bulk_run_id ? !!(await db.query(`SELECT 1 FROM own_bulk_runs WHERE id=$1 AND status='running' AND refresh_images`, [o.bulk_run_id])).rows[0] : false;
+  const img = await syncOwnImage(db, o, ex.imageUrl, { force: opts.refreshImages || bulkRefresh, probe: opts.imageProbe });
+  const imgOut = { image: img.result, imageNote: img.note };
   if (ex.inStock === false) { /* stokta olmayan ürünün de fiyatı geçerli kalır; yalnızca bilgi olarak saklanır */ }
 
   const conv = toVariantPrice(page, { qty: ex.packQty, unit: ex.packUnit }, { qty: o.pack_qty, unit: o.pack_unit });
@@ -129,7 +173,7 @@ export async function runOwnCheck(db: Pool, ownUrlId: string, opts: OwnCheckOpti
     await alert(db, o.org_id, 'own_price_jump', o.id, `Ragyu ${o.sku}: ${msg}`);
     await resolve(db, 'own_price_failing', o.id);
     return { id: o.id, status: 'review', message: msg, checkedAt: at.toISOString(), pagePrice: page.toString(), variantPrice: conv.price.toString(), applied: false, qtyNote: conv.note ?? undefined, httpStatus: res.status,
-      qtyApprox: approx, priceMin: priceMin?.toString(), priceMax: priceMax?.toString() };
+      qtyApprox: approx, priceMin: priceMin?.toString(), priceMax: priceMax?.toString(), ...imgOut };
   }
   await db.query(
     `UPDATE own_urls SET page_title=$2, page_price=$3, page_qty=$4, page_unit=$5, in_stock=$6, last_status='ok', last_error=NULL, pending_price=NULL, last_price=$7, last_checked_at=now(),
@@ -138,7 +182,7 @@ export async function runOwnCheck(db: Pool, ownUrlId: string, opts: OwnCheckOpti
   await resolve(db, 'own_price_failing', o.id); await resolve(db, 'own_price_jump', o.id);
   const ap = await applyOwnPrice(db, o.variant_id, o.id);
   return { id: o.id, status: 'ok', checkedAt: at.toISOString(), pagePrice: page.toString(), variantPrice: conv.price.toString(), applied: true, priceChanged: ap.changed, qtyNote: conv.note ?? undefined, httpStatus: res.status,
-    qtyApprox: approx, priceMin: priceMin?.toString(), priceMax: priceMax?.toString() };
+    qtyApprox: approx, priceMin: priceMin?.toString(), priceMax: priceMax?.toString(), ...imgOut };
 }
 
 /** Sıçrama nedeniyle bekleyen fiyatı onaylar ve uygular. */
@@ -198,6 +242,9 @@ export async function importOwnUrls(db: Pool, orgId: string, rows: OwnUrlImportR
 const BULK_STALE_MINUTES = 60;
 export interface OwnBulkStatus {
   runId: string; status: 'running' | 'done'; total: number; done: number; ok: number; review: number; error: number; pending: number; approx: number;
+  /** Görseller: bu okumada eklenen / güncellenen / geçersiz bulunan / sayfada görseli olmayan adres sayısı. */
+  images: { added: number; updated: number; invalid: number; none: number; refresh: boolean };
+  imageProblems: { id: string; sku: string; productId: string; productName: string; note: string | null }[];
   startedAt: string; finishedAt: string | null;
   /** Okuması başarılı ama gramajı aralıktan tahmin edilen ürünler (kg fiyatı tahminidir). */
   approxItems: { id: string; sku: string; productId: string; productName: string; label: string | null; priceMin: string | null; priceMax: string | null; price: string | null }[];
@@ -208,7 +255,7 @@ export interface OwnBulkStatus {
  * Tüm aktif Ragyu adreslerini şimdi okumaya sıraya koyar. Okumayı işçi yapar: tek tek, aralarında OWN_REQUEST_GAP_MS bekleyerek
  * (sunucuya yük bindirmez). Zaten çalışan bir toplu okuma varsa yenisini başlatmaz, onu döndürür.
  */
-export async function startOwnBulkCheck(db: Pool, orgId: string, userId?: string | null): Promise<{ started: boolean; status: OwnBulkStatus }> {
+export async function startOwnBulkCheck(db: Pool, orgId: string, userId?: string | null, opts: { refreshImages?: boolean } = {}): Promise<{ started: boolean; status: OwnBulkStatus }> {
   await db.query(`UPDATE own_bulk_runs SET status='done', finished_at=now() WHERE org_id=$1 AND status='running' AND started_at < now() - ($2 || ' minutes')::interval`, [orgId, String(BULK_STALE_MINUTES)]);
   const cur = await ownBulkStatus(db, orgId);
   if (cur && cur.status === 'running') return { started: false, status: cur };
@@ -216,7 +263,7 @@ export async function startOwnBulkCheck(db: Pool, orgId: string, userId?: string
   if (!total) throw new Error('Okunacak aktif Ragyu sayfası yok. Önce Ragyu ürün adreslerini içe aktarın.');
   let runId: string;
   try {
-    runId = (await db.query('INSERT INTO own_bulk_runs(org_id,total,created_by) VALUES ($1,$2,$3) RETURNING id', [orgId, total, userId ?? null])).rows[0].id;
+    runId = (await db.query('INSERT INTO own_bulk_runs(org_id,total,created_by,refresh_images) VALUES ($1,$2,$3,$4) RETURNING id', [orgId, total, userId ?? null, !!opts.refreshImages])).rows[0].id;
   } catch (e: any) {
     if (e.code === '23505') { const again = await ownBulkStatus(db, orgId); if (again) return { started: false, status: again }; }   // eşzamanlı ikinci tıklama
     throw e;
@@ -236,6 +283,10 @@ export async function ownBulkStatus(db: Pool, orgId: string): Promise<OwnBulkSta
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='review')::int AS review,
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='ok' AND qty_approx)::int AS approx,
             count(*) FILTER (WHERE active AND last_checked_at >= $2 AND last_status='error')::int AS error,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='added')::int AS img_added,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='updated')::int AS img_updated,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='invalid')::int AS img_invalid,
+            count(*) FILTER (WHERE active AND last_checked_at >= $2 AND image_result='none')::int AS img_none,
             count(*) FILTER (WHERE active AND (last_checked_at IS NULL OR last_checked_at < $2))::int AS pending
        FROM own_urls WHERE bulk_run_id=$1`, [run.id, run.started_at])).rows[0];
   let status: 'running' | 'done' = run.status; let finishedAt: Date | null = run.finished_at;
@@ -253,6 +304,11 @@ export async function ownBulkStatus(db: Pool, orgId: string): Promise<OwnBulkSta
        FROM own_urls o JOIN product_variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id
       WHERE o.bulk_run_id=$1 AND o.active AND o.last_checked_at >= $2 AND o.last_status='ok' AND o.qty_approx ORDER BY p.name LIMIT 100`, [run.id, run.started_at])).rows
     .map((r: any) => ({ id: r.id, sku: r.sku, productId: r.product_id, productName: r.product_name, label: r.page_qty_label, priceMin: r.price_min, priceMax: r.price_max, price: r.last_price }));
-  return { runId: run.id, status, approxItems, total: run.total, done: c.done, ok: c.ok, review: c.review, approx: c.approx, error: c.error, pending: c.pending,
+  const imageProblems = (await db.query(
+    `SELECT o.id, v.sku, p.id AS product_id, p.name AS product_name, o.image_note
+       FROM own_urls o JOIN product_variants v ON v.id=o.variant_id JOIN products p ON p.id=v.product_id
+      WHERE o.bulk_run_id=$1 AND o.active AND o.last_checked_at >= $2 AND o.image_result='invalid' ORDER BY p.name LIMIT 100`, [run.id, run.started_at])).rows
+    .map((r: any) => ({ id: r.id, sku: r.sku, productId: r.product_id, productName: r.product_name, note: r.image_note }));
+  return { runId: run.id, status, approxItems, images: { added: c.img_added, updated: c.img_updated, invalid: c.img_invalid, none: c.img_none, refresh: !!run.refresh_images }, imageProblems, total: run.total, done: c.done, ok: c.ok, review: c.review, approx: c.approx, error: c.error, pending: c.pending,
     startedAt: new Date(run.started_at).toISOString(), finishedAt: finishedAt ? new Date(finishedAt).toISOString() : null, problems };
 }

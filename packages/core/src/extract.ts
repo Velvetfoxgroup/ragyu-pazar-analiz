@@ -20,6 +20,8 @@ export interface Extracted {
   qtyApprox?: boolean;
   /** Aralıklı gramajın sınırları (qtyApprox true iken): packQty orta değerdir. */
   qtyRange?: { min: string; max: string; label: string };
+  /** Sayfadaki ürün görselinin adresi (JSON-LD `image`, yoksa og:image); yalnızca Ragyu adaptörü doldurur. */
+  imageUrl?: string | null;
 }
 
 export interface ExtractedVariant { name: string; sku: string | null; price: string; qty: string | null; unit: Unit | null; approx: boolean; inStock: boolean | null; range?: { min: string; max: string; label: string } }
