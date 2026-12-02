@@ -59,7 +59,7 @@ export async function priceChanges(db: Pool, orgId: string, opts: { windowHours?
        FROM sources s WHERE s.org_id=$1 AND s.active ORDER BY s.name`, [orgId]);
   const runs = await db.query(
     `SELECT r.id, r.status, r.started_at, r.finished_at, t.source_id FROM scrape_runs r JOIN tracked_urls t ON t.id=r.tracked_url_id
-      WHERE r.org_id=$1 AND r.started_at >= $2 AND r.started_at <= $3 ORDER BY r.started_at`, [orgId, since, now]);
+      WHERE r.org_id=$1 AND r.started_at >= $2 AND r.started_at <= $3 AND (t.active OR r.status <> 'error') ORDER BY r.started_at`, [orgId, since, now]);
   // incelemede bekleyen fiyat sıçramaları: değişiklik sayılmaz, ama görünür kalır
   const pend = await db.query(
     `SELECT cp.source_id, count(*)::int AS n FROM price_observations o JOIN competitor_products cp ON cp.id=o.competitor_product_id

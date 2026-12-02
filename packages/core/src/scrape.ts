@@ -6,6 +6,7 @@ import './adapters/sites';
 import { toBase, unitPrice } from './units';
 import { findMismatches } from './matching';
 import { learnSiteName } from './site-names';
+import { getAutoPassive, deactivateUrls } from './passive';
 
 export type Fetcher = (url: string) => Promise<FetchResult>;
 export interface CheckOptions { trigger: 'scheduled' | 'manual' | 'retry'; userId?: string | null; fetcher?: Fetcher; now?: () => Date; skipRateWait?: boolean }
@@ -40,6 +41,10 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
   if (!rows.length) throw new Error('İzlenen URL bulunamadı');
   const t = rows[0];
   const orgId: string = t.org_id;
+  // Pasife alınmış adres planlı/otomatik taranmaz (yarışta kuyruğa girmiş iş olabilir); yalnız elle "şimdi kontrol et" çalışır.
+  if (!t.active && opts.trigger !== 'manual') {
+    return { runId: '', status: 'error', error: 'Adres pasif; taranmadı.', reasons: [], checkedAt: (opts.now ?? (() => new Date()))().toISOString() };
+  }
 
   const run = await db.query(
     `INSERT INTO scrape_runs(org_id,tracked_url_id,url,trigger,triggered_by) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
@@ -60,11 +65,27 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
 
   const fail = async (message: string, httpStatus?: number, structural = false): Promise<CheckResult> => {
     const failures = (t.consecutive_failures ?? 0) + 1;
-    const backoffMin = Math.min(t.check_interval_minutes, 15 * 2 ** Math.min(failures - 1, 6));
+    const notFound = httpStatus === 404 || httpStatus === 410;
+    // 404/410: ürün sitede yok; sık yeniden denemenin anlamı yok, normal aralıkta bakılır.
+    const backoffMin = notFound ? t.check_interval_minutes : Math.min(t.check_interval_minutes, 15 * 2 ** Math.min(failures - 1, 6));
     await db.query(`UPDATE scrape_runs SET status='error', error=$2, http_status=$3, finished_at=now() WHERE id=$1`, [runId, message, httpStatus ?? null]);
     await db.query(
-      `UPDATE tracked_urls SET last_status='error', last_error=$2, consecutive_failures=$3, next_check_at=now() + ($4 || ' minutes')::interval WHERE id=$1`,
-      [t.id, message, failures, String(backoffMin)]);
+      `UPDATE tracked_urls SET last_status='error', last_error=$2, consecutive_failures=$3, next_check_at=now() + ($4 || ' minutes')::interval,
+          not_found_count = CASE WHEN $5 THEN not_found_count + 1 ELSE not_found_count END,
+          not_found_since = CASE WHEN $5 THEN COALESCE(not_found_since, now()) ELSE not_found_since END
+        WHERE id=$1`,
+      [t.id, message, failures, String(backoffMin), notFound]);
+    // Art arda 404: ayarlanan gün boyunca (en az 2 denemeyle) hiç düzelmediyse otomatik pasife al.
+    if (notFound) {
+      const cfg = await getAutoPassive(db, orgId);
+      const cur = (await db.query(`SELECT not_found_count, not_found_since FROM tracked_urls WHERE id=$1`, [t.id])).rows[0];
+      if (cfg.enabled && cur.not_found_count >= 2 && Date.now() - new Date(cur.not_found_since).getTime() >= cfg.days * 86400_000) {
+        await deactivateUrls(db, orgId, [t.id], 'auto_404');
+        await db.query(`INSERT INTO audit_log(org_id,actor_name,action,entity_type,entity_id,details) VALUES ($1,'Sistem','url.auto_deactivated','tracked_url',$2,$3)`,
+          [orgId, t.id, JSON.stringify({ url: t.url, reason: `${cfg.days} gündür 404`, count: cur.not_found_count })]);
+        return { runId, status: 'error', error: `${message} (${cfg.days} gündür sayfa bulunamıyor; adres otomatik pasife alındı.)`, reasons: [], checkedAt: now().toISOString(), httpStatus };
+      }
+    }
     if (failures >= 3 || structural) {
       await raiseAlert(db, orgId, 'scrape_failing', 'tracked_url', t.id,
         structural ? `Sayfa yapısı değişmiş olabilir: ${message}` : `${failures} kez üst üste toplama hatası: ${message}`, 'critical');
@@ -174,7 +195,7 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
   const status = quality === 'ok' ? 'ok' : 'review';
   await db.query(`UPDATE scrape_runs SET status=$2, finished_at=now(), http_status=$3, extracted=$4 WHERE id=$1`, [runId, status, res.status, JSON.stringify({ ...ex, reasons })]);
   await db.query(
-    `UPDATE tracked_urls SET last_status=$2, last_error=NULL, last_success_at=now(), consecutive_failures=0,
+    `UPDATE tracked_urls SET last_status=$2, last_error=NULL, last_success_at=now(), consecutive_failures=0, not_found_count=0, not_found_since=NULL,
         next_check_at=now() + ($3 || ' minutes')::interval WHERE id=$1`, [t.id, status, String(t.check_interval_minutes)]);
   await db.query('UPDATE sources SET last_success_at=now() WHERE id=$1', [t.source_id]);
   await resolveAlerts(db, 'scrape_failing', t.id);

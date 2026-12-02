@@ -47,13 +47,13 @@ function UrlRow({ u, me, reload }: { u: any; me: any; reload: () => void }) {
   const run = async (fn: () => Promise<any>) => { setErr(null); setBusy(true); try { return await fn(); } catch (x: any) { setErr(x.message); } finally { setBusy(false); } };
   return <>
     <tr style={u.active ? undefined : { opacity: 0.6 }}>
-      <td><div className="trunc" title={u.url}>{u.url}</div><div className="sub">{u.source_name} · {u.origin === 'manual' ? 'elle eklendi' : 'otomatik'} {!u.active && '· pasif'}</div></td>
+      <td><div className="trunc" title={u.url}>{u.url}</div><div className="sub">{u.source_name} · {u.origin === 'manual' ? 'elle eklendi' : 'otomatik'} {!u.active && `· pasif${u.deactivated_reason === 'auto_404' ? ' (otomatik, 404)' : ''}`}</div></td>
       <td><LinkBadge s={u.link_status} /></td><td><RunBadge s={u.last_status} />{u.last_error && <div className="sub" style={{ color: 'var(--bad)' }}>{u.last_error}</div>}</td>
       <td className="nowrap">Deneme: {ago(u.last_attempt_at)}<div className="sub">Başarılı: {ago(u.last_success_at)}</div></td>
       <td className="r nowrap">
         {can(me, 'check:run') && u.active && <button className="btn sm pri" disabled={busy} onClick={async () => { const r = await run(() => api(`/urls/${u.id}/check-now`, { method: 'POST' })); if (r) { setRes(r); reload(); } }}>Şimdi kontrol et</button>}{' '}
         <button className="btn sm" onClick={async () => { setHist(await api(`/urls/${u.id}/history`)); setModal('hist'); }}>Geçmiş</button>
-        {can(me, 'url:write') && <> <button className="btn sm" onClick={() => setModal('edit')}>Düzenle</button> <button className="btn sm" onClick={async () => { await run(() => api(`/urls/${u.id}`, { method: 'PATCH', body: { active: !u.active } })); reload(); }}>{u.active ? 'Devre dışı bırak' : 'Etkinleştir'}</button></>}
+        {can(me, 'url:write') && <> <button className="btn sm" onClick={() => setModal('edit')}>Düzenle</button> <button className="btn sm" onClick={async () => { await run(() => api(`/urls/${u.id}`, { method: 'PATCH', body: { active: !u.active } })); reload(); }}>{u.active ? 'Pasife al' : 'Geri aç'}</button></>}
         {can(me, 'gram:write') && <> <button className="btn sm" onClick={() => setModal('qty')}>Gramaj düzeltmesi</button></>}
       </td></tr>
     {(res || err) && <tr><td colSpan={5}><Err msg={err} />{res && <CheckResult r={res} />}</td></tr>}
