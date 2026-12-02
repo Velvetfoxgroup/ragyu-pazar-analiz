@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { Shell, useLoad, Err, Loading, PosBadge, ProductImage, LinkBadge, RunBadge, Modal, Field, useMe, can, LineChart, COLORS, Tabs } from '@/components/ui';
 import { tl, n, pct, dt, ago, pack } from '@/lib/format';
 import { ProductHistory } from '@/components/product-history';
+import { PriceTimeline } from '@/components/price-timeline';
 
 const reasonText: Record<string, string> = { qty_unknown: 'Gramaj bilinmiyor', qty_conflict: 'Gramaj çelişkisi', price_jump: 'Fiyat sıçraması', content_mismatch: 'Ürün uyuşmuyor', unit_family: 'Birim türü uyuşmuyor', invalid_price: 'Geçersiz fiyat', accepted: 'Kabul edildi' };
 
@@ -125,7 +126,7 @@ function Variant({ v, me, reload }: { v: any; me: any; reload: () => void }) {
     {tab === 'own' && <OwnUrls v={v} me={me} reload={reload} />}
     {tab === 'urls' && <><div className="row" style={{ marginBottom: 8 }}>{can(me, 'url:write') && <button className="btn pri" onClick={() => setAdd(true)}>+ Rakip URL’si ekle</button>}</div>
       <div className="tw"><table><thead><tr><th>Adres</th><th>Eşleşme</th><th>Son durum</th><th>Zaman</th><th></th></tr></thead><tbody>{v.urls.map((u: any) => <UrlRow key={u.id} u={u} me={me} reload={reload} />)}{v.urls.length === 0 && <tr><td colSpan={5} className="muted">Bağlantı yok.</td></tr>}</tbody></table></div></>}
-    {tab === 'history' && <><LineChart series={series} /><div className="tw" style={{ marginTop: 10 }}><table><thead><tr><th>Tarih</th><th>Satıcı</th><th className="r">Fiyat</th><th className="r">TL/kg</th><th>Kalite</th><th>Alındığı adres</th></tr></thead><tbody>{v.history.slice(0, 60).map((o: any) => <tr key={o.id}><td className="nowrap">{dt(o.observed_at)}</td><td>{o.source_name}</td><td className="r">{tl(o.sale_price)}</td><td className="r">{tl(o.unit_price)}</td><td>{o.quality === 'ok' ? '✓' : <span className="badge b-warn">{o.quality}</span>}</td><td><div className="trunc" title={o.url}>{o.url}</div></td></tr>)}</tbody></table></div></>}
+    {tab === 'history' && <><PriceTimeline variantId={v.variant.id} own={series[0].points} /><div className="tw" style={{ marginTop: 10 }}><table><thead><tr><th>Tarih</th><th>Satıcı</th><th className="r">Fiyat</th><th className="r">TL/kg</th><th>Kalite</th><th>Alındığı adres</th></tr></thead><tbody>{v.history.slice(0, 60).map((o: any) => <tr key={o.id}><td className="nowrap">{dt(o.observed_at)}</td><td>{o.source_name}</td><td className="r">{tl(o.sale_price)}</td><td className="r">{tl(o.unit_price)}</td><td>{o.quality === 'ok' ? '✓' : <span className="badge b-warn">{o.quality}</span>}</td><td><div className="trunc" title={o.url}>{o.url}</div></td></tr>)}</tbody></table></div></>}
   </div>;
 }
 
