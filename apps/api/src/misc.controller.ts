@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import type { Pool } from 'pg';
-import { DB, Public, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom, QueueService } from './infra';
+import { DB, Public, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom, auditFilter, QueueService } from './infra';
 
 @Controller('api')
 export class MiscController {
@@ -37,11 +37,19 @@ export class MiscController {
 
   @Perm('audit:read') @Get('audit')
   async audit(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
-    const p: any[] = [u.orgId]; let w = 'org_id=$1';
-    if (q.action) { p.push(q.action + '%'); w += ` AND action LIKE $${p.length}`; }
-    if (q.actor) { p.push(`%${q.actor.toLowerCase()}%`); w += ` AND lower(actor_name) LIKE $${p.length}`; }
-    const limit = Math.min(500, Number(q.limit ?? 200));
-    return (await this.db.query(`SELECT id, actor_name, action, entity_type, entity_id, details, at FROM audit_log WHERE ${w} ORDER BY at DESC, id DESC LIMIT ${limit}`, p)).rows;
+    const { where, params } = auditFilter(u.orgId, q);
+    const limit = Math.min(500, Math.max(1, Number(q.limit ?? 200) || 200)); const offset = Math.max(0, Number(q.offset ?? 0) || 0);
+    return (await this.db.query(`SELECT id, actor_name, action, entity_type, entity_id, details, at FROM audit_log WHERE ${where} ORDER BY at DESC, id DESC LIMIT ${limit} OFFSET ${offset}`, params)).rows;
+  }
+
+  /** Suzgec kutulari icin: kayitlarda gecen kisiler ve islem turleri, ayrica suzgece uyan toplam kayit sayisi. */
+  @Perm('audit:read') @Get('audit/meta')
+  async auditMeta(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
+    const actors = (await this.db.query(`SELECT actor_name FROM audit_log WHERE org_id=$1 AND actor_name IS NOT NULL GROUP BY actor_name ORDER BY max(at) DESC LIMIT 200`, [u.orgId])).rows.map((r) => r.actor_name);
+    const actions = (await this.db.query(`SELECT action FROM audit_log WHERE org_id=$1 GROUP BY action ORDER BY action`, [u.orgId])).rows.map((r) => r.action);
+    const { where, params } = auditFilter(u.orgId, q);
+    const total = Number((await this.db.query(`SELECT count(*) n FROM audit_log WHERE ${where}`, params)).rows[0].n);
+    return { actors, actions, total };
   }
 
   /** Başarısız / incelemedeki tarama işleri listesi. */
