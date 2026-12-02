@@ -13,10 +13,11 @@ import { OwnPricesController } from './own-prices.controller';
 import { ExportController } from './export.controller';
 import { AnnotationsController } from './annotations.controller';
 import { PriceAlertsController } from './price-alerts.controller';
+import { PricingController } from './pricing.controller';
 import { DiscoveryController } from './discovery.controller';
 
 @Module({
-  controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController, OwnPricesController, ExportController, AnnotationsController, DiscoveryController, PriceAlertsController],
+  controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController, OwnPricesController, ExportController, AnnotationsController, DiscoveryController, PriceAlertsController, PricingController],
   providers: [{ provide: DB, useFactory: () => getPool() }, QueueService, ReportPdfService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}
