@@ -30,7 +30,7 @@ export function Shell({ children, title, sub, actions }: { children: React.React
     api<Me>('/auth/me').then((m) => { if (m.mustChangePassword && path !== '/hesabim') router.replace('/hesabim'); setMe(m); }).catch(() => router.replace('/login'));
   }, [path, router]);
   if (!me) return <div className="login muted">{t('common.loading')}</div>;
-  const items: [string, string][] = [['/', 'nav.dashboard'], ['/gunluk', 'nav.worklist'], ['/urunler', 'nav.products'], ['/eslesmeler', 'nav.matches'], ['/raporlar', 'nav.reports'], ['/kaynaklar', 'nav.sources']];
+  const items: [string, string][] = [['/', 'nav.dashboard'], ['/gunluk', 'nav.worklist'], ['/urunler', 'nav.products'], ['/eslesmeler', 'nav.matches'], ['/raporlar', 'nav.reports'], ['/rakip-performansi', 'nav.performance'], ['/kaynaklar', 'nav.sources']];
   if (can(me, 'catalog:write')) items.push(['/ice-aktar', 'nav.import']);
   const admin: [string, string][] = [];
   if (can(me, 'user:manage')) admin.push(['/kullanicilar', 'nav.users']);

@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Param, Query, Req, Res } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { ReportFilters, comparison, cheapest, sellerCompare, summary, overview, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, toCsv, heatmap, categoryReport, XlsxCol, POSITION_LABEL } from '@ragyu/core';
+import { ReportFilters, comparison, cheapest, sellerCompare, summary, overview, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, toCsv, heatmap, categoryReport, competitorPerformance, XlsxCol, POSITION_LABEL } from '@ragyu/core';
 import { DB, COOKIE, CurrentUser, AuthUser, httpErr, auditFrom } from './infra';
 import { ReportPdfService, PDF_REPORTS } from './report-pdf';
 
@@ -25,6 +25,7 @@ export class ReportsController {
 
   @Get('dashboard') dashboard(@CurrentUser() u: AuthUser, @Query() q: any) { return dashboard(this.db, u.orgId, parseFilters(q)); }
   @Get('price-changes') priceChanges(@CurrentUser() u: AuthUser, @Query() q: any) { return priceChanges(this.db, u.orgId, { windowHours: Number(q.hours) || undefined }); }
+  @Get('competitor-performance') performance(@CurrentUser() u: AuthUser, @Query() q: any) { return competitorPerformance(this.db, u.orgId, { days: Number(q.days) || 30 }); }
   @Get('worklist') worklist(@CurrentUser() u: AuthUser) { return worklist(this.db, u.orgId); }
   @Get('unmatched') unmatched(@CurrentUser() u: AuthUser) { return unmatched(this.db, u.orgId); }
 
