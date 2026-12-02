@@ -511,6 +511,33 @@ export const HELP: HelpSection[] = [
     keywords: ['rakip performansı', 'sıklık', 'ne kadar sık', 'stoksuz', 'stok', 'fiyat değiştiriyor', 'rakip davranışı', 'haftalık değişim', 'kim fiyat oynatıyor'],
   },
   {
+    id: 'mobil-ozet', group: 'daily', href: '/mobil', title: 'Mobil özet (telefon ekranı)',
+    summary: 'Telefondan açılan çok sade sayfa: bugünün önemli değişimleri ve seçtiğiniz ürünlerin rakip fiyatları.',
+    purpose: 'Masa başında olmadığınızda tek bakışta “bugün ne oldu?” sorusunu yanıtlar. Tek sütun, büyük yazı ve grafiksiz tasarlanmıştır. Giriş yapan her çalışan görür; maliyet ve marj bilgisi bu sayfada hiç yoktur.',
+    steps: [
+      'Telefonda VPN’i açın, uygulamanın adresinin sonuna /mobil ekleyin (örn. https://…/mobil) ya da bilgisayardaki sol menüden “Mobil özet”i seçin. Telefonun tarayıcısında “Ana ekrana ekle” derseniz uygulama gibi tek dokunuşla açılır.',
+      'Üstteki üç kutu son 24 saati özetler: fiyatı en çok değişen 5 ürün, yeni stoksuz kalanlar ve fiyat uyarıları. Sayı rozeti toplam adedi gösterir.',
+      'Aşağıda ürünlerin rakip fiyat karşılaştırması vardır. Her kartta Ragyu fiyatı (TL/kg), fiyat konumunuz (En ucuz, Ortalama, En pahalı…) ve en ucuz 4 rakibin TL/kg fiyatı görünür.',
+      'Kendi ürünlerinizi görmek için “Ürün seç”e basın, ürün adı veya kodunu yazın, çıkan ürüne dokunarak ekleyin (en fazla 20). Seçilenlerin üzerine dokunursanız listeden çıkar. “Kaydet”e basınca seçiminiz kaydedilir.',
+      '“Varsayılana dön” seçiminizi siler; bu durumda en çok rakip eşleşmesi olan ürünler gösterilir. “Tam sürüm” bağlantısı normal ekrana götürür.',
+    ],
+    reading: [
+      'Seçiminiz yalnızca sizin hesabınıza aittir; başka çalışanların ekranını etkilemez ve her cihazda sizinle birlikte gelir.',
+      'Fiyat değişimi, aynı bağlantının bir önceki güvenilir fiyatına göre TL/kg farkıdır; kırmızı artış, yeşil düşüştür. “Yeni stoksuz kalan”, son 24 saatte stoğu biten ve hâlâ dönmemiş rakip ürünlerdir.',
+      '“Kıyas yok” görünen üründe onaylı ve güncel bir rakip fiyatı yoktur; ürünü “Eşleşmeler” sayfasından tamamlayabilirsiniz.',
+    ],
+    faq: [
+      { q: 'Telefonda şirket ağı dışından açılır mı?', a: 'Hayır. Uygulamaya yalnızca şirket VPN’i açıkken ulaşılır; mobil sayfa da aynıdır.' },
+      { q: 'Bu ekrandan bir şeyi değiştirebilir miyim?', a: 'Hayır, yalnızca ürün seçimini kaydedersiniz. Diğer işlemler için “Tam sürüm”ü kullanın.' },
+    ],
+    images: [
+      { file: 'mobil-ozet.png', alt: 'Telefonda mobil özet ekranı', caption: 'Bugünün özeti: fiyat değişimleri, stoksuz kalanlar, uyarılar.', maxWidth: 360 },
+      { file: 'mobil-urunler.png', alt: 'Telefonda ürün karşılaştırma kartları', caption: 'Seçtiğiniz ürünlerin rakip fiyat karşılaştırması.', maxWidth: 360 },
+      { file: 'mobil-secim.png', alt: 'Telefonda ürün seçme', caption: 'Ürün seç: arayın, dokunup ekleyin, Kaydet.', maxWidth: 360 },
+    ],
+    keywords: ['mobil', 'telefon', 'cep', 'özet', 'sade', 'ana ekran', 'günlük özet', 'seçili ürünler', 'stoksuz', 'vpn', 'küçük ekran'],
+  },
+  {
     id: 'alarmlar', group: 'reports', href: '/alarmlar', title: 'Fiyat alarmları',
     summary: 'Rakip fiyatı sizin fiyatınızın altına inince veya belirli oranda değişince haber verir.',
     purpose: 'Rakip hamlelerinden hemen haberdar olmanız için. Alarmlar uygulamanın içinde görünür (e-posta gönderimi yoktur).',

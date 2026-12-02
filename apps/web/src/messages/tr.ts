@@ -1,7 +1,7 @@
 /** Türkçe metinler. İngilizce eklemek için messages/en.ts oluşturup lib/i18n.ts içindeki `catalogs` nesnesine ekleyin. */
 export const tr: Record<string, string> = {
   'app.name': 'Ragyu Pazar ve Fiyat Analiz Merkezi', 'app.short': 'Pazar Analiz',
-  'nav.dashboard': 'Gösterge paneli', 'nav.worklist': 'Günlük çalışma listesi', 'nav.products': 'Ürünler', 'nav.matches': 'Eşleşmeler', 'nav.reports': 'Raporlar', 'nav.performance': 'Rakip performansı', 'nav.alerts': 'Fiyat alarmları', 'nav.pricing': 'Fiyat önerisi ve marj', 'nav.season': 'Mevsim ve bayram analizi', 'nav.sources': 'Kaynaklar ve toplama', 'nav.import': 'İçe / dışa aktar', 'nav.help': 'Yardım',
+  'nav.dashboard': 'Gösterge paneli', 'nav.worklist': 'Günlük çalışma listesi', 'nav.products': 'Ürünler', 'nav.matches': 'Eşleşmeler', 'nav.reports': 'Raporlar', 'nav.performance': 'Rakip performansı', 'nav.alerts': 'Fiyat alarmları', 'nav.pricing': 'Fiyat önerisi ve marj', 'nav.season': 'Mevsim ve bayram analizi', 'nav.sources': 'Kaynaklar ve toplama', 'nav.import': 'İçe / dışa aktar', 'nav.help': 'Yardım', 'nav.mobile': 'Mobil özet',
   'nav.admin': 'Yönetim', 'nav.users': 'Çalışan hesapları', 'nav.audit': 'Denetim kayıtları', 'nav.account': 'Hesabım', 'nav.logout': 'Çıkış',
   'common.save': 'Kaydet', 'common.cancel': 'Vazgeç', 'common.add': 'Ekle', 'common.search': 'Ara', 'common.loading': 'Yükleniyor…', 'common.none': 'Kayıt yok', 'common.excel': 'Excel indir', 'common.csv': 'CSV indir', 'common.refresh': 'Yenile',
   'common.yes': 'Evet', 'common.no': 'Hayır', 'common.edit': 'Düzenle', 'common.close': 'Kapat', 'common.error': 'Bir hata oluştu',
