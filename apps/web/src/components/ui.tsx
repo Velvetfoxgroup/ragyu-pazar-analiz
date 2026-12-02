@@ -25,12 +25,13 @@ export function useLoad<T>(fn: () => Promise<T>, deps: any[]) {
 }
 
 export function Shell({ children, title, sub, actions }: { children: React.ReactNode; title: string; sub?: string; actions?: React.ReactNode }) {
-  const [me, setMe] = useState<Me | null>(null); const router = useRouter(); const path = usePathname();
+  const [me, setMe] = useState<Me | null>(null); const [openAlerts, setOpenAlerts] = useState(0); const router = useRouter(); const path = usePathname();
   useEffect(() => {
     api<Me>('/auth/me').then((m) => { if (m.mustChangePassword && path !== '/hesabim') router.replace('/hesabim'); setMe(m); }).catch(() => router.replace('/login'));
   }, [path, router]);
+  useEffect(() => { api<{ open: number }>('/price-alerts/summary').then((r) => setOpenAlerts(r.open)).catch(() => 0); }, [path]);
   if (!me) return <div className="login muted">{t('common.loading')}</div>;
-  const items: [string, string][] = [['/', 'nav.dashboard'], ['/gunluk', 'nav.worklist'], ['/urunler', 'nav.products'], ['/eslesmeler', 'nav.matches'], ['/raporlar', 'nav.reports'], ['/rakip-performansi', 'nav.performance'], ['/kaynaklar', 'nav.sources']];
+  const items: [string, string][] = [['/', 'nav.dashboard'], ['/gunluk', 'nav.worklist'], ['/urunler', 'nav.products'], ['/eslesmeler', 'nav.matches'], ['/raporlar', 'nav.reports'], ['/rakip-performansi', 'nav.performance'], ['/alarmlar', 'nav.alerts'], ['/kaynaklar', 'nav.sources']];
   if (can(me, 'catalog:write')) items.push(['/ice-aktar', 'nav.import']);
   const admin: [string, string][] = [];
   if (can(me, 'user:manage')) admin.push(['/kullanicilar', 'nav.users']);
@@ -42,7 +43,7 @@ export function Shell({ children, title, sub, actions }: { children: React.React
         <aside className="side">
           <div className="nav-logo"><span className="logo-plate"><img src="/ragyu-logo.png" alt="Ragyu Kasap+" width={150} height={29} /></span><small>{t('app.short')}</small></div>
           <nav className="nav">
-            {!me.mustChangePassword && items.map(([h, k]) => <Link key={h} href={h} className={on(h) ? 'on' : ''}>{t(k)}</Link>)}
+            {!me.mustChangePassword && items.map(([h, k]) => <Link key={h} href={h} className={on(h) ? 'on' : ''}>{t(k)}{h === '/alarmlar' && openAlerts > 0 && <span className="badge b-bad" style={{ marginLeft: 6 }}>{openAlerts}</span>}</Link>)}
             {!me.mustChangePassword && admin.length > 0 && <div className="sec">{t('nav.admin')}</div>}
             {!me.mustChangePassword && admin.map(([h, k]) => <Link key={h} href={h} className={on(h) ? 'on' : ''}>{t(k)}</Link>)}
             <Link href="/hesabim" className={on('/hesabim') ? 'on' : ''}>{t('nav.account')}</Link>

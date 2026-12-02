@@ -16,3 +16,4 @@ export * from './own-prices';
 export * from './events';
 export * from './competitor-performance';
 export * from './annotations';
+export * from './price-alerts';

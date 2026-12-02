@@ -8,6 +8,7 @@ import { findMismatches } from './matching';
 import { learnSiteName } from './site-names';
 import { getAutoPassive, deactivateUrls } from './passive';
 import { discountPct, recordEvents } from './events';
+import { evaluatePriceAlerts } from './price-alerts';
 
 export type Fetcher = (url: string) => Promise<FetchResult>;
 export interface CheckOptions { trigger: 'scheduled' | 'manual' | 'retry'; userId?: string | null; fetcher?: Fetcher; now?: () => Date; skipRateWait?: boolean }
@@ -183,6 +184,8 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
   const obsId: string = obs.rows[0].id;
   // Fiyat / stok / indirim olayları (ek kayıt; hata taramayı bozmaz).
   try { await recordEvents(db, obsId); } catch (e: any) { console.error('olay kaydı yazılamadı:', e?.message ?? e); }
+  // Fiyat alarmı kuralları (ek; hata taramayı bozmaz).
+  try { await evaluatePriceAlerts(db, obsId); } catch (e: any) { console.error('fiyat alarmı değerlendirilemedi:', e?.message ?? e); }
 
   if (!expected && qty && qtySource === 'page') {
     await db.query(`UPDATE competitor_products SET attrs = attrs || $2::jsonb WHERE id=$1`, [t.competitor_product_id, JSON.stringify({ pack_qty: qty.qty, pack_unit: qty.unit })]);
