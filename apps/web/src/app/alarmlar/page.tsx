@@ -6,7 +6,7 @@ import { Shell, useLoad, Err, Loading, Tabs, Field, useMe, can } from '@/compone
 import { dt, n, pct } from '@/lib/format';
 
 function Rules({ onChanged }: { onChanged: () => void }) {
-  const me = useMe(); const rules = useLoad(() => api<any[]>('/price-alert-rules'), []); const src = useLoad(() => api<any[]>('/sources'), []);
+  const me = useMe(); const rules = useLoad(() => api<any[]>('/price-alert-rules'), []); const src = useLoad(() => api<any>('/sources'), []);
   const [type, setType] = useState('below_own'); const [thr, setThr] = useState('0'); const [dir, setDir] = useState('any'); const [sourceId, setSourceId] = useState(''); const [msg, setMsg] = useState<string | null>(null);
   const edit = can(me, 'alert:resolve');
   const run = async (fn: () => Promise<any>) => { setMsg(null); try { await fn(); rules.reload(); onChanged(); } catch (e: any) { setMsg(e.message); } };
@@ -22,7 +22,7 @@ function Rules({ onChanged }: { onChanged: () => void }) {
       <Field label="Ne zaman haber verilsin?"><select value={type} onChange={(e) => { setType(e.target.value); setThr(e.target.value === 'below_own' ? '0' : '10'); }}><option value="below_own">Rakip bizim fiyatımızın altına inince</option><option value="change_pct">Rakip fiyatı belirli % değişince</option></select></Field>
       <Field label={type === 'below_own' ? 'Pay (%) — 0: tam altına inince' : 'Değişim eşiği (%)'}><input style={{ width: 90 }} value={thr} onChange={(e) => setThr(e.target.value)} inputMode="decimal" /></Field>
       {type === 'change_pct' && <Field label="Yön"><select value={dir} onChange={(e) => setDir(e.target.value)}><option value="any">Zam veya indirim</option><option value="down">Yalnız indirim</option><option value="up">Yalnız zam</option></select></Field>}
-      <Field label="Rakip"><select value={sourceId} onChange={(e) => setSourceId(e.target.value)}><option value="">Tüm rakipler</option>{(src.data ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+      <Field label="Rakip"><select value={sourceId} onChange={(e) => setSourceId(e.target.value)}><option value="">Tüm rakipler</option>{(src.data?.sources ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
       <button className="btn pri" onClick={() => run(() => api('/price-alert-rules', { method: 'POST', body: body() }))}>Kuralı ekle</button></div>
       <p className="sub">Not: “Rakip bizim fiyatımızın altına inince” için ürünün onaylı bir eşleşmesi ve Ragyu fiyatı olmalıdır. Aynı durum için alarm yalnızca geçiş anında bir kez oluşur.</p></div>}
   </>;

@@ -66,6 +66,9 @@ describe('Fiyat alarmları (uçtan uca)', () => {
     expect((await admin.post('/api/price-alerts/read').set(H).send({ all: true })).body.updated).toBe(1);
     expect((await admin.get('/api/price-alerts?status=open')).body.rows).toHaveLength(0);
   });
+  it('kural ekranının kullandığı /sources yanıtı { sources: [...] } biçiminde (arayüz bu biçime dayanır)', async () => {
+    const r = await admin.get('/api/sources'); expect(r.status).toBe(200); expect(Array.isArray(r.body.sources)).toBe(true); expect(Array.isArray(r.body)).toBe(false);
+  });
   it('kural düzenleme/silme; yetkisiz erişim reddedilir', async () => {
     const rules = (await admin.get('/api/price-alert-rules')).body; expect(rules).toHaveLength(2);
     expect((await admin.put(`/api/price-alert-rules/${rules[0].id}`).set(H).send({ type: 'below_own', thresholdPct: 0, active: false })).status).toBe(200);
