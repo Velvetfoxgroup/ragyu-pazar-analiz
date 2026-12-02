@@ -5,7 +5,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import Decimal from 'decimal.js';
 import type { Pool } from 'pg';
-import { comparison, toXlsx, tx, UNITS, parsePrice, normalizeUnitToken, listAdapters, findMismatches, analyzePack, buildPeriods, PACK_ISSUE_LABEL, ROLE_LABELS, ROLES, POSITION_LABEL } from '@ragyu/core';
+import { annotationMaps, comparison, toXlsx, tx, UNITS, parsePrice, normalizeUnitToken, listAdapters, findMismatches, analyzePack, buildPeriods, PACK_ISSUE_LABEL, ROLE_LABELS, ROLES, POSITION_LABEL } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom } from './infra';
 import { parseFilters } from './reports.controller';
 
@@ -121,7 +121,9 @@ export class CatalogController {
   @Get('products')
   async list(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
     const rep = await comparison(this.db, u.orgId, parseFilters(q));
-    let rows = rep.rows.map((r) => ({ ...r, packAnalysis: analyzePack(r.name, r.packQty, r.packUnit) }));
+    const ann = await annotationMaps(this.db, u.orgId, 'product', [...new Set(rep.rows.map((r) => r.productId))]);
+    let rows = rep.rows.map((r) => ({ ...r, tags: ann.tags.get(r.productId) ?? [], noteCount: ann.notes.get(r.productId) ?? 0, packAnalysis: analyzePack(r.name, r.packQty, r.packUnit) }));
+    if (q.tag) { const want = q.tag.split(',').map((x) => x.toLocaleLowerCase('tr-TR')); rows = rows.filter((r) => want.every((t) => r.tags.some((x) => x.toLocaleLowerCase('tr-TR') === t))); }
     if (q.packIssue === '1') rows = rows.filter((r) => r.packAnalysis.issue);
     if (q.position) { const set = new Set(q.position.split(',')); rows = rows.filter((r) => set.has(r.position.key)); }
     if (q.unmatched === '1') rows = rows.filter((r) => !r.offers.some((o) => o.linkStatus === 'approved'));

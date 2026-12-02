@@ -51,6 +51,14 @@ export class ExportController {
       return { title: 'Bağlanmamış rakip ürünleri', file: 'eslesmeyen-rakip-urunleri', meta: ['Hiçbir Ragyu ürününe bağlanmamış rakip ürünleri.'], rows: r.competitorProducts,
         cols: [{ header: 'Rakip', key: 'source_name', width: 20 }, { header: 'Rakip ürünü', key: 'title', width: 44 }, { header: 'Marka', key: 'brand' }, { header: 'Son TL/kg', key: 'last_unit_price', fmt: 'try' }, { header: 'Adres', key: 'url', width: 50 }] };
     }
+    if (table === 'discovery') {
+      const r = await this.db.query(
+        `SELECT cp.title, cp.brand, cp.url, cp.created_at, s.name AS source_name, (SELECT o.unit_price FROM price_observations o WHERE o.competitor_product_id=cp.id ORDER BY observed_at DESC LIMIT 1) AS last_unit_price
+           FROM competitor_products cp JOIN sources s ON s.id=cp.source_id
+          WHERE cp.org_id=$1 AND cp.discovery_dismissed_at IS NULL AND NOT EXISTS (SELECT 1 FROM product_links l WHERE l.competitor_product_id=cp.id AND l.status IN ('approved','review','suggested')) ORDER BY cp.created_at DESC LIMIT 20000`, [org]);
+      return { title: 'Yeni rakip ürünleri', file: 'yeni-rakip-urunleri', meta: ['Hiçbir Ragyu ürününe bağlanmamış ve yok sayılmamış rakip ürünleri.'], rows: r.rows.map((x) => ({ ...x, at: dtTr(x.created_at) })),
+        cols: [{ header: 'Sisteme girdiği zaman', key: 'at', width: 18 }, { header: 'Rakip', key: 'source_name', width: 20 }, { header: 'Rakip ürünü', key: 'title', width: 44 }, { header: 'Marka', key: 'brand' }, { header: 'Son TL/kg', key: 'last_unit_price', fmt: 'try' }, { header: 'Adres', key: 'url', width: 50 }] };
+    }
     if (table === 'sources') {
       const r = await this.db.query(
         `SELECT s.name, s.domain, s.adapter_key, s.active, s.check_interval_minutes, s.stale_after_hours, s.last_attempt_at, s.last_success_at,

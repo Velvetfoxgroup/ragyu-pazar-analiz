@@ -15,3 +15,4 @@ export * from './site-names';
 export * from './own-prices';
 export * from './events';
 export * from './competitor-performance';
+export * from './annotations';
