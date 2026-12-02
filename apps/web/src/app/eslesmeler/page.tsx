@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import { Shell, useLoad, Err, Loading, Tabs, LinkBadge, useMe, can } from '@/components/ui';
 import { tl, pack } from '@/lib/format';
 import { ReassignModal } from '@/components/reassign-modal';
+import { ExportButtons } from '@/components/export-buttons';
 
 function Mismatches({ m }: { m: any[] }) { return m?.length ? <ul style={{ margin: 0, paddingLeft: 16 }}>{m.map((x, i) => <li key={i} style={{ color: x.severity === 'high' ? 'var(--bad)' : 'var(--warn)' }}>{x.field}: {x.ours} ≠ {x.theirs}</li>)}</ul> : <span className="muted">Çelişki yok</span>; }
 
@@ -23,6 +24,7 @@ function Inner() {
   return <>
     <Err msg={msg} />{info && <div className="ok">{info}</div>}
     <Tabs value={tab} onChange={setTab} tabs={[['pending', `Onay bekleyenler${links.data && tab === 'pending' ? ` (${links.data.length})` : ''}`], ['unmatched', `Eşleşmeyenler${un.data ? ` (${un.data.variants.length + un.data.competitorProducts.length})` : ''}`], ['done', 'Karara bağlananlar']]} />
+    <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 8 }}>{tab === 'unmatched' ? <><span className="sub">Ragyu ürünleri:</span><ExportButtons size="sm" path="/export/unmatched-ragyu" /><span className="sub">Rakip ürünleri:</span><ExportButtons size="sm" path="/export/unmatched-rakip" /></> : <ExportButtons size="sm" path="/export/links" query={{ tab }} />}</div>
     {tab === 'unmatched' ? <>
       <div className="row" style={{ marginBottom: 10 }}>{can(me, 'match:write') && <button className="btn pri" onClick={() => act(async () => { const r: any = await api('/matching/suggest', { method: 'POST' }); setInfo(`${r.created} eşleşme önerisi üretildi. Öneriler insan onayı bekler.`); })}>Benzerlikle öneri üret</button>}</div>
       <div className="grid g2">

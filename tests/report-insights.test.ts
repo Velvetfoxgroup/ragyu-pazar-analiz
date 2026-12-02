@@ -71,3 +71,15 @@ describe('diğer rapor sekmeleri', () => {
     expect(m.insights.join(' ')).toContain('En yüksek zam'); expect(buildWeeklyModel([]).insights[0]).toContain('hesaplanamadı');
   });
 });
+
+import { buildCategoryInsights } from '../apps/web/src/lib/report-insights';
+describe('buildCategoryInsights', () => {
+  const cat = (name: string, d: string | null, compared = 3): any => ({ name, products: compared, compared, cheaper: 0, equal: 0, pricier: 0, none: 0, avgDiffPct: d, avgDiffMinPct: d, sources: [] });
+  it('en pahalı ve en avantajlı kategoriyi söyler', () => {
+    const t = buildCategoryInsights({ categories: [cat('Dana', '12'), cat('Kuzu', '-8')], overall: cat('Tümü', '2') }).join(' ');
+    expect(t).toContain('Dana kategorisinde rakip ortalamasının %12 üzerindeyiz'); expect(t).toContain('Kuzu kategorisinde rakip ortalamasının %8 altındayız'); expect(t).toContain('ortalama fark');
+  });
+  it('kıyaslanabilir kategori yokken çökmez', () => {
+    expect(buildCategoryInsights({ categories: [cat('Dana', null)], overall: cat('Tümü', null) })[0]).toContain('hesaplanamadı');
+  });
+});

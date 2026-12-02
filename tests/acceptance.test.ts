@@ -881,3 +881,67 @@ describe('Genel özet raporu', () => {
     expect((await agent().get('/api/reports/overview')).status).toBe(401);
   });
 });
+
+describe('Isı haritası, kategori raporu ve CSV/Excel dışa aktarma', () => {
+  const bin = (res: any, cb: any) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); };
+  const vids: Record<string, string> = {}; let A: any; let E: any; let AP: any; let V: any; // önceki testler oturumları kapatmış olabilir: bu blok kendi oturumlarını açar
+  it('hazırlık: yeni oturumlar', async () => {
+    A = (await login('yonetici', 'Guclu-Parola-12')).a;
+    const mkUser = async (username: string, role: string) => { const r = await post(A, '/api/users', { username, displayName: username, role }); expect(r.status).toBe(201); const x = await login(username, r.body.temporaryPassword); expect((await post(x.a, '/api/auth/password', { currentPassword: r.body.temporaryPassword, newPassword: 'Yeni-Parola-' + username + '7' })).status).toBe(201); return (await login(username, 'Yeni-Parola-' + username + '7')).a; };
+    E = await mkUser('isi-editor', 'editor'); AP = await mkUser('isi-onay', 'approver'); V = await mkUser('isi-izleyici', 'viewer');
+  });
+
+  it('hazırlık: iki ürün rakip teklifiyle (biri pahalı, biri ucuz), üçüncüsü tekliften yoksun; formül başlıklı ürün', async () => {
+    const mk = async (code: string, name: string, price: number, rival: string | null, rivalPrice = '1000.00') => {
+      const r = await post(E, '/api/products', { code, name, category: 'ISI-KAT', variants: [{ sku: code, packQty: 1, packUnit: 'kg', price }] }); expect(r.status).toBe(201);
+      const v = (await E.get(`/api/products/${r.body.id}`)).body.variants[0].variant.id; vids[code] = v;
+      if (rival) { pages.set(`/${rival}`, { html: page(rivalPrice, `Rakip ${rival} 1 kg`) }); const u = await post(E, `/api/variants/${v}/urls`, { url: `${base}/${rival}`, title: `Rakip ${rival} 1 kg` }); expect(u.status).toBe(201);
+        expect((await post(E, `/api/urls/${u.body.trackedUrlId}/check-now`)).body.status).toBe('ok'); expect((await post(AP, `/api/links/${u.body.linkId}/status`, { status: 'approved', note: 'Isı haritası testi' })).status).toBe(201); }
+    };
+    await mk('ISI-1', 'Isı Ürünü Pahalı', 1100, 'isi-a'); await mk('ISI-2', 'Isı Ürünü Ucuz', 800, 'isi-b'); await mk('ISI-3', '=SUM(1+1)', 500, null);
+  });
+
+  it('ısı haritası: fark = (Ragyu − rakip) ÷ rakip; teklifsiz ürün haritaya girmez; kaynak ortalaması hesaplanır', async () => {
+    const r = (await V.get('/api/reports/heatmap').query({ category: 'ISI-KAT' })).body;
+    expect(r.total).toBe(3); expect(r.skipped).toBe(1); expect(r.rows).toHaveLength(2); expect(r.sources).toHaveLength(1);
+    const sid = r.sources[0].sourceId; const by = (c: string) => r.rows.find((x: any) => x.code === c);
+    expect(by('ISI-1').cells[sid]).toEqual({ unitPrice: '1000', diffPct: '10' }); expect(by('ISI-2').cells[sid]).toEqual({ unitPrice: '1000', diffPct: '-20' });
+    expect(r.sources[0]).toMatchObject({ n: 2, avgDiffPct: '-5', ragyuPricier: 1, ragyuCheaper: 1 });
+    expect(r.rows.map((x: any) => x.code)).toEqual(['ISI-1', 'ISI-2']); // en pahalı üstte
+    expect((await agent().get('/api/reports/heatmap')).status).toBe(401);
+  });
+
+  it('kategori raporu: ürün bazlı farkların ortalaması, dağılım ve rakip bazında fark; kıyassız ürün ortalamaya girmez', async () => {
+    const r = (await V.get('/api/reports/categories').query({ category: 'ISI-KAT' })).body;
+    expect(r.categories).toHaveLength(1);
+    expect(r.categories[0]).toMatchObject({ name: 'ISI-KAT', products: 3, compared: 2, pricier: 1, cheaper: 1, none: 1, avgDiffPct: '-5', avgDiffMinPct: '-5' });
+    expect(r.categories[0].sources[0]).toMatchObject({ n: 2, avgDiffPct: '-5' });
+    expect(r.overall).toMatchObject({ products: 3, compared: 2 });
+    const all = (await V.get('/api/reports/categories')).body; expect(all.categories.some((c: any) => c.name === 'ISI-KAT')).toBe(true);
+  });
+
+  it('Excel ve CSV: ısı haritası ve kategori raporu indirilir; CSV Türkçe Excel için ; ayırıcılı ve formül enjeksiyonuna karşı korumalı', async () => {
+    for (const name of ['heatmap', 'categories', 'comparison']) {
+      const xl = await V.get(`/api/reports/${name}`).query({ category: 'ISI-KAT', format: 'xlsx' }).buffer().parse(bin);
+      expect(xl.status, name).toBe(200); expect(xl.headers['content-type']).toContain('spreadsheetml'); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(xl.body); expect(wb.worksheets[0].rowCount).toBeGreaterThan(4);
+    }
+    const csv = await V.get('/api/reports/comparison').query({ category: 'ISI-KAT', format: 'csv' }).buffer().parse(bin);
+    expect(csv.headers['content-type']).toContain('text/csv'); expect(csv.headers['content-disposition']).toContain('.csv');
+    const text = (csv.body as Buffer).toString('utf8'); expect(text.charCodeAt(0)).toBe(0xfeff); expect(text).toContain('Ürün kodu;Ürün;Kategori');
+    expect(text).toContain("'=SUM(1+1)"); expect(text).not.toMatch(/;=SUM/);
+    const hm = ((await V.get('/api/reports/heatmap').query({ category: 'ISI-KAT', format: 'csv' }).buffer().parse(bin)).body as Buffer).toString('utf8');
+    expect(hm).toMatch(/ISI-1;Isı Ürünü Pahalı;ISI-KAT;1 kg;1100;1000;10\r?\n/); expect(hm).toMatch(/ISI-2;Isı Ürünü Ucuz;ISI-KAT;1 kg;800;1000;-20\r?\n/);
+    expect((await V.get('/api/reports/overview').query({ format: 'csv' })).status).toBe(400);
+  });
+
+  it('diğer tablolar: eşleşmeler, kaynaklar, günlük liste, fiyat değişimleri Excel/CSV; denetim yalnızca yetkiliye; bilinmeyen tablo 404; indirme denetime yazılır', async () => {
+    for (const [t, q] of [['links', { tab: 'done' }], ['links', { tab: 'pending' }], ['unmatched-ragyu', {}], ['unmatched-rakip', {}], ['sources', {}], ['failing-urls', {}], ['passive-urls', {}], ['worklist', {}], ['price-changes', { hours: '720' }]] as const) {
+      const csv = await V.get(`/api/export/${t}`).query({ ...q, format: 'csv' }).buffer().parse(bin); expect(csv.status, t).toBe(200); expect((csv.body as Buffer).toString('utf8').charCodeAt(0)).toBe(0xfeff);
+      const xl = await V.get(`/api/export/${t}`).query(q).buffer().parse(bin); expect(xl.status, t).toBe(200); expect(xl.headers['content-type']).toContain('spreadsheetml');
+    }
+    const done = ((await V.get('/api/export/links').query({ tab: 'done', format: 'csv' }).buffer().parse(bin)).body as Buffer).toString('utf8'); expect(done).toContain('Ragyu ürünü;'); expect(done).toContain('Onaylandı');
+    expect((await V.get('/api/export/audit')).status).toBe(403); expect((await V.get('/api/export/yok-boyle')).status).toBe(404); expect((await agent().get('/api/export/sources')).status).toBe(401);
+    expect((await A.get('/api/export/audit').query({ format: 'csv' })).status).toBe(200);
+    expect(Number((await getPool().query(`SELECT count(*) n FROM audit_log WHERE action='table.exported'`)).rows[0].n)).toBeGreaterThan(5);
+  });
+});

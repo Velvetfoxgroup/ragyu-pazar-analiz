@@ -3,7 +3,7 @@ export const tr: Record<string, string> = {
   'app.name': 'Ragyu Pazar ve Fiyat Analiz Merkezi', 'app.short': 'Pazar Analiz',
   'nav.dashboard': 'Gösterge paneli', 'nav.worklist': 'Günlük çalışma listesi', 'nav.products': 'Ürünler', 'nav.matches': 'Eşleşmeler', 'nav.reports': 'Raporlar', 'nav.sources': 'Kaynaklar ve toplama', 'nav.import': 'İçe / dışa aktar',
   'nav.admin': 'Yönetim', 'nav.users': 'Çalışan hesapları', 'nav.audit': 'Denetim kayıtları', 'nav.account': 'Hesabım', 'nav.logout': 'Çıkış',
-  'common.save': 'Kaydet', 'common.cancel': 'Vazgeç', 'common.add': 'Ekle', 'common.search': 'Ara', 'common.loading': 'Yükleniyor…', 'common.none': 'Kayıt yok', 'common.excel': 'Excel indir', 'common.refresh': 'Yenile',
+  'common.save': 'Kaydet', 'common.cancel': 'Vazgeç', 'common.add': 'Ekle', 'common.search': 'Ara', 'common.loading': 'Yükleniyor…', 'common.none': 'Kayıt yok', 'common.excel': 'Excel indir', 'common.csv': 'CSV indir', 'common.refresh': 'Yenile',
   'common.yes': 'Evet', 'common.no': 'Hayır', 'common.edit': 'Düzenle', 'common.close': 'Kapat', 'common.error': 'Bir hata oluştu',
   'login.title': 'Çalışan girişi', 'login.username': 'Kullanıcı adı', 'login.password': 'Şifre', 'login.submit': 'Giriş yap', 'login.help': 'Hesabınızı sistem yöneticisi tanımlar. Kayıt ekranı yoktur.',
   'role.admin': 'Sistem yöneticisi', 'role.editor': 'E-ticaret editörü', 'role.approver': 'Onay yetkilisi', 'role.viewer': 'Salt okunur yönetici',
@@ -14,5 +14,5 @@ export const tr: Record<string, string> = {
   'dash.title': 'Pazar durumu', 'dash.cheapest': '{n} üründen {m} tanesinde en ucuzsun',
   'dash.tracked': 'Takip edilen ürün', 'dash.reliable': 'Güvenilir kıyasa dahil', 'dash.unmatched': 'Onaylı eşleşmesi olmayan', 'dash.stale': 'Güncel olmayan kaynak',
   'products.title': 'Ürünler', 'products.add': 'Ürün ekle',
-  'reports.overview': 'Genel özet', 'reports.comparison': 'Ürün karşılaştırma', 'reports.cheapest': 'En ucuz satıcılar', 'reports.seller': 'Seçilen satıcıyla kıyas', 'reports.summary': 'Fiyat özeti', 'reports.weekly': 'Dönemsel fiyat değişimi', 'reports.sales': 'Satış performansı',
+  'reports.overview': 'Genel özet', 'reports.comparison': 'Ürün karşılaştırma', 'reports.cheapest': 'En ucuz satıcılar', 'reports.seller': 'Seçilen satıcıyla kıyas', 'reports.summary': 'Fiyat özeti', 'reports.weekly': 'Dönemsel fiyat değişimi', 'reports.heatmap': 'Fiyat ısı haritası', 'reports.categories': 'Kategori raporu', 'reports.sales': 'Satış performansı',
 };

@@ -212,3 +212,22 @@ export function buildWeeklyModel(rows: any[]): WeeklyModel {
   if (noData) insights.push(`${noData} fiyatta dönem başında ya da sonunda güvenilir veri olmadığından değişim hesaplanamadı.`);
   return { products: rows.length, offers, changed: moved.length, up, down, unchanged: all.length - moved.length, avgPct, sources, rises, falls, ownChanged, noData, insights };
 }
+
+/** Kategori raporu: kural tabanlı yorumlar. Veri, /reports/categories yanıtıdır. */
+export interface CategoryRow { name: string; products: number; compared: number; cheaper: number; equal: number; pricier: number; none: number; avgDiffPct: string | null; avgDiffMinPct: string | null; sources: { sourceId: string; name: string; n: number; avgDiffPct: string | null }[] }
+export function buildCategoryInsights(d: { categories: CategoryRow[]; overall: CategoryRow }): string[] {
+  const out: string[] = [];
+  const cats = d.categories.filter((c) => c.avgDiffPct !== null).map((c) => ({ ...c, v: Number(c.avgDiffPct) }));
+  if (!cats.length) return ['Güvenilir rakip teklifi olan kategori bulunmadığından bu filtrelerle kategori farkı hesaplanamadı.'];
+  const phrase = (c: { name: string; v: number; compared: number }) => `${c.name} kategorisinde rakip ortalamasının ${fmtPct(c.v)} ${c.v >= 0 ? 'üzerindeyiz' : 'altındayız'} (${c.compared} ürün)`;
+  const hi = cats[0]; const lo = cats[cats.length - 1];
+  if (cats.length === 1) out.push(`${phrase(hi)}.`);
+  else {
+    const pr = cats.filter((c) => c.v > 0.05).length; const ch = cats.filter((c) => c.v < -0.05).length;
+    out.push(`${cats.length} kategorinin ${pr} tanesinde rakip ortalamasının üzerinde, ${ch} tanesinde altındayız.`);
+    if (hi.v > 0 || lo.v < 0) out.push(`${[hi.v > 0 ? `En pahalı kaldığımız: ${phrase(hi)}` : '', lo.v < 0 ? `en avantajlı olduğumuz: ${phrase(lo)}` : ''].filter(Boolean).join('; ')}.`.replace(/^./, (c) => c.toLocaleUpperCase('tr-TR')));
+  }
+  if (d.overall.avgDiffPct !== null) { const o = Number(d.overall.avgDiffPct); out.push(`Tüm kıyaslanan ürünlerde ortalama fark: rakip ortalamasının ${fmtPct(o)} ${o > 0.05 ? 'üzerinde' : o < -0.05 ? 'altında' : 'civarında'}.`); }
+  const none = d.categories.reduce((a, c) => a + c.none, 0); if (none) out.push(`${none} üründe güvenilir rakip teklifi olmadığından kıyas yapılamadı; bu ürünler ortalamaya girmez.`);
+  return out;
+}

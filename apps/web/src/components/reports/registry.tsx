@@ -11,6 +11,8 @@ import { CheapestView } from './cheapest-view';
 import { SellerView } from './seller-view';
 import { SummaryView } from './summary-view';
 import { WeeklyView } from './weekly-view';
+import { HeatmapView } from './heatmap-view';
+import { CategoryView } from './category-view';
 
 export interface PrintableReport { title: string; View: (p: { rows: any[]; data: any }) => ReactNode; Table?: (p: { rows: any[]; data: any }) => ReactNode; /** Başlığın altına yazılan ek satır (ör. seçilen satıcı, dönem). */ subtitle?: (data: any) => string }
 
@@ -19,4 +21,6 @@ export const PRINTABLE: Record<string, PrintableReport> = {
   summary: { title: 'Fiyat özeti raporu', View: SummaryView, Table: SummaryTable },
   weekly: { title: 'Dönemsel fiyat değişimi raporu', View: WeeklyView, Table: WeeklyTable, subtitle: (d) => `Dönem: ${dt(d.meta.from)} → ${dt(d.meta.to)}` },
   comparison: { title: 'Ürün karşılaştırma raporu', View: ComparisonView, Table: ComparisonTable },
+  heatmap: { title: 'Fiyat ısı haritası raporu', View: HeatmapView },
+  categories: { title: 'Kategori raporu', View: CategoryView },
 };

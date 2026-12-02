@@ -271,6 +271,72 @@ export async function overview(db: Pool, orgId: string, f: ReportFilters = {}, o
   return { meta: cmp.meta, rows: cmp.rows, cheapest: { rows: cheap.rows }, sellers, sellerDefaulted: defaulted, summary: { distribution: sum.distribution, total: sum.total, sources: sum.sources }, weekly: { meta: weekly.meta, rows: weekly.rows }, inventory: { products: cmp.rows.length, sources: activeSources, trackedUrls, approvedLinks }, movers, health };
 }
 
+/**
+ * Fiyat ısı haritası: satırlar Ragyu ürünleri, sütunlar rakipler. Hücre = o rakibin güvenilir en düşük TL/kg teklifi ve
+ * Ragyu'nun o rakibe göre farkı: (Ragyu − rakip) ÷ rakip · 100 (pozitif = Ragyu daha pahalı). Yalnızca güvenilir (uygun) teklifler yer alır.
+ */
+export interface HeatmapCell { unitPrice: string; diffPct: string | null }
+export async function heatmap(db: Pool, orgId: string, f: ReportFilters = {}) {
+  const rep = await comparison(db, orgId, f);
+  const srcs = new Map<string, { sourceId: string; name: string; n: number; sum: Decimal; cheaper: number; pricier: number }>();
+  const rows: { variantId: string; productId: string; code: string; name: string; category: string | null; packQty: string; packUnit: string; ownUnitPrice: string | null; per: 'kg' | 'l' | null; ownPriceApprox: boolean;
+    position: ComparisonRow['position']; stats: ComparisonRow['stats']; cells: Record<string, HeatmapCell> }[] = [];
+  for (const r of rep.rows) {
+    const own = r.ownUnitPrice ? new Decimal(r.ownUnitPrice) : null;
+    const cells: Record<string, HeatmapCell> = {};
+    for (const o of r.offers) {
+      if (!o.eligible || !o.unitPrice) continue;
+      const cur = cells[o.sourceId]; if (cur && new Decimal(cur.unitPrice).lte(o.unitPrice)) continue; // aynı rakipte birden çok teklif varsa en düşüğü
+      const theirs = new Decimal(o.unitPrice);
+      cells[o.sourceId] = { unitPrice: theirs.toString(), diffPct: own && !theirs.isZero() ? own.minus(theirs).div(theirs).mul(100).toDecimalPlaces(1).toString() : null };
+      if (!srcs.has(o.sourceId)) srcs.set(o.sourceId, { sourceId: o.sourceId, name: o.sourceName, n: 0, sum: new Decimal(0), cheaper: 0, pricier: 0 });
+    }
+    if (!Object.keys(cells).length) continue;
+    rows.push({ variantId: r.variantId, productId: r.productId, code: r.code, name: r.name, category: r.category, packQty: r.packQty, packUnit: r.packUnit, ownUnitPrice: r.ownUnitPrice, per: r.per, ownPriceApprox: r.ownPriceApprox, position: r.position, stats: r.stats, cells });
+  }
+  for (const r of rows) for (const [sid, c] of Object.entries(r.cells)) {
+    const s = srcs.get(sid)!; s.n++;
+    if (c.diffPct !== null) { s.sum = s.sum.plus(c.diffPct); if (new Decimal(c.diffPct).gt(0)) s.pricier++; else if (new Decimal(c.diffPct).lt(0)) s.cheaper++; }
+  }
+  const sources = [...srcs.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'tr'))
+    .map((s) => ({ sourceId: s.sourceId, name: s.name, n: s.n, avgDiffPct: s.n ? s.sum.div(s.n).toDecimalPlaces(1).toString() : null, ragyuCheaper: s.cheaper, ragyuPricier: s.pricier }));
+  rows.sort((a, b) => Number(b.position.avgDiffPct ?? -1e9) - Number(a.position.avgDiffPct ?? -1e9));
+  return { meta: { ...rep.meta, formula: 'Hücre = rakibin güvenilir TL/kg fiyatı; yüzde = (Ragyu − rakip) ÷ rakip. Kırmızı: Ragyu daha pahalı, yeşil: Ragyu daha ucuz. Yalnızca onaylı eşleşme, güncel veri ve stokta olan teklifler gösterilir.' },
+    total: rep.rows.length, skipped: rep.rows.length - rows.length, sources, rows };
+}
+
+/**
+ * Kategori bazlı rapor: her kategoride Ragyu'nun rakip ortalamasına göre ortalama fiyat farkı (ürün bazındaki farkların aritmetik ortalaması),
+ * en düşük rakip fiyatına göre ortalama fark ve rakip bazında ortalama fark. Tümü TL/kg (veya TL/l) yüzdeleridir; farklı ürünlerin TL tutarları toplanmaz.
+ */
+const POS_GROUP: Record<PositionKey, 'cheaper' | 'equal' | 'pricier' | 'none'> = { cheapest: 'cheaper', below_avg: 'cheaper', same: 'equal', avg: 'equal', above_avg: 'pricier', most_expensive: 'pricier', none: 'none' };
+export async function categoryReport(db: Pool, orgId: string, f: ReportFilters = {}) {
+  const rep = await comparison(db, orgId, f);
+  const mean = (a: Decimal[]) => (a.length ? a.reduce((x, y) => x.plus(y), new Decimal(0)).div(a.length).toDecimalPlaces(1).toString() : null);
+  const by = new Map<string, ComparisonRow[]>();
+  for (const r of rep.rows) { const k = r.category?.trim() || 'Kategorisiz'; (by.get(k) ?? by.set(k, []).get(k)!).push(r); }
+  const summarize = (name: string, rows: ComparisonRow[]) => {
+    const g = { cheaper: 0, equal: 0, pricier: 0, none: 0 };
+    for (const r of rows) g[POS_GROUP[r.position.key]]++;
+    const cmp = rows.filter((r) => r.position.key !== 'none');
+    const perSource = new Map<string, { sourceId: string; name: string; v: Decimal[] }>();
+    for (const r of rows) {
+      const own = r.ownUnitPrice ? new Decimal(r.ownUnitPrice) : null; if (!own) continue;
+      const best = new Map<string, { name: string; p: Decimal }>();
+      for (const o of r.offers) if (o.eligible && o.unitPrice) { const p = new Decimal(o.unitPrice); const c = best.get(o.sourceId); if (!c || p.lt(c.p)) best.set(o.sourceId, { name: o.sourceName, p }); }
+      for (const [sid, b] of best) { if (b.p.isZero()) continue; const e = perSource.get(sid) ?? perSource.set(sid, { sourceId: sid, name: b.name, v: [] }).get(sid)!; e.v.push(own.minus(b.p).div(b.p).mul(100)); }
+    }
+    return { name, products: rows.length, compared: cmp.length, ...g,
+      avgDiffPct: mean(cmp.filter((r) => r.position.avgDiffPct !== null).map((r) => new Decimal(r.position.avgDiffPct!))),
+      avgDiffMinPct: mean(cmp.filter((r) => r.position.diffPct !== null).map((r) => new Decimal(r.position.diffPct!))),
+      sources: [...perSource.values()].map((s) => ({ sourceId: s.sourceId, name: s.name, n: s.v.length, avgDiffPct: mean(s.v) })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'tr')) };
+  };
+  const categories = [...by].map(([n, rows]) => summarize(n, rows)).sort((a, b) => Number(b.avgDiffPct ?? -1e9) - Number(a.avgDiffPct ?? -1e9));
+  const sources = [...new Map(categories.flatMap((c) => c.sources).map((s) => [s.sourceId, { sourceId: s.sourceId, name: s.name }])).values()].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  return { meta: { ...rep.meta, formula: 'Ortalama fark = kategorideki kıyaslanabilir ürünlerin “Ragyu TL/kg’nin rakip ortalamasına göre yüzde farkı” değerlerinin ortalaması (pozitif: Ragyu pahalı). Rakip bazında fark: (Ragyu − rakip) ÷ rakip. Yalnızca güvenilir rakip teklifleri kullanılır.' },
+    overall: summarize('Tümü', rep.rows), categories, sources };
+}
+
 export async function dashboard(db: Pool, orgId: string, f: ReportFilters = {}) {
   const sum = await summary(db, orgId, f);
   const now = new Date();
@@ -345,7 +411,7 @@ export async function unmatched(db: Pool, orgId: string) {
 }
 
 // ------------------------------------------------------------------ Excel
-export interface XlsxCol { header: string; key: string; width?: number; fmt?: 'try' | 'pct' | 'text' }
+export interface XlsxCol { header: string; key: string; width?: number; fmt?: 'try' | 'pct' | 'text'; /** Hücre arka planı (ARGB); yalnızca Excel çıktısında kullanılır. */ fill?: (row: Record<string, any>) => string | undefined }
 export async function toXlsx(title: string, meta: string[], cols: XlsxCol[], rows: Record<string, any>[]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook(); wb.creator = 'Ragyu Pazar ve Fiyat Analiz Merkezi'; wb.created = new Date();
   const ws = wb.addWorksheet(title.slice(0, 31));
@@ -357,8 +423,25 @@ export async function toXlsx(title: string, meta: string[], cols: XlsxCol[], row
   cols.forEach((c, i) => { ws.getColumn(i + 1).width = c.width ?? 16; });
   for (const r of rows) {
     const row = ws.addRow(cols.map((c) => { const v = r[c.key]; return v !== null && v !== undefined && (c.fmt === 'try' || c.fmt === 'pct') && v !== '' ? Number(v) : v ?? ''; }));
-    cols.forEach((c, i) => { if (c.fmt === 'try') row.getCell(i + 1).numFmt = '#,##0.00 "₺"'; if (c.fmt === 'pct') row.getCell(i + 1).numFmt = '0.0"%"'; });
+    cols.forEach((c, i) => { if (c.fmt === 'try') row.getCell(i + 1).numFmt = '#,##0.00 "₺"'; if (c.fmt === 'pct') row.getCell(i + 1).numFmt = '0.0"%"';
+      const argb = c.fill?.(r); if (argb) row.getCell(i + 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } }; });
   }
   ws.views = [{ state: 'frozen', ySplit: 4 + meta.length }];
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/**
+ * CSV çıktısı (Türkçe Excel için): ayırıcı “;”, ondalık “,”, UTF-8 BOM. Metin “=”, “+”, “-”, “@” ile başlıyorsa
+ * Excel’in formül olarak çalıştırmaması için başına kesme işareti konur (rakip sitelerden gelen başlıklara karşı).
+ */
+export function toCsv(cols: XlsxCol[], rows: Record<string, any>[]): Buffer {
+  const cell = (c: XlsxCol, v: any): string => {
+    if (v === null || v === undefined || v === '') return '';
+    let t: string;
+    if (c.fmt === 'try' || c.fmt === 'pct') { const n = Number(v); t = Number.isFinite(n) ? String(n).replace('.', ',') : String(v); }
+    else { t = String(v); if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`; }
+    return /[";\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const lines = [cols.map((c) => cell({ ...c, fmt: 'text' }, c.header)).join(';'), ...rows.map((r) => cols.map((c) => cell(c, r[c.key])).join(';'))];
+  return Buffer.from('﻿' + lines.join('\r\n') + '\r\n', 'utf8');
 }

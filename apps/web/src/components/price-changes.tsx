@@ -3,6 +3,7 @@ import { Fragment, useState } from 'react';
 import { api } from '@/lib/api';
 import { useLoad, Err, Loading, Tabs } from '@/components/ui';
 import { dt, ago, pct, n } from '@/lib/format';
+import { ExportButtons } from '@/components/export-buttons';
 
 const WINDOWS: [string, string][] = [['24', 'Son 24 saat'], ['168', 'Son 7 gün'], ['720', 'Son 30 gün']];
 
@@ -13,7 +14,7 @@ export function PriceChangeSites() {
   const changed = (d?.sources ?? []).filter((s: any) => s.changed > 0);
   return (
     <div className="card" id="fiyat-degisikligi">
-      <h3>Fiyat değişikliği tespit edilen siteler</h3>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}><h3>Fiyat değişikliği tespit edilen siteler</h3><ExportButtons size="sm" path="/export/price-changes" query={{ hours }} /></div>
       <Tabs tabs={WINDOWS} value={hours} onChange={(v) => { setHours(v); setOpen(null); }} />
       <Err msg={error} />{!d && <Loading on={loading} />}
       {d && <>

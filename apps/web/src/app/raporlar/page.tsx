@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { api, downloadUrl, downloadFile } from '@/lib/api';
+import { api, downloadFile } from '@/lib/api';
+import { ExportButtons } from '@/components/export-buttons';
 import { t } from '@/lib/i18n';
 import { Shell, useLoad, Err, Loading, Tabs, PosBadge } from '@/components/ui';
 import { tl, pct, n, dt, pack } from '@/lib/format';
@@ -9,10 +10,12 @@ import { CheapestView } from '@/components/reports/cheapest-view';
 import { SellerView } from '@/components/reports/seller-view';
 import { SummaryView } from '@/components/reports/summary-view';
 import { WeeklyView } from '@/components/reports/weekly-view';
+import { HeatmapView } from '@/components/reports/heatmap-view';
+import { CategoryView } from '@/components/reports/category-view';
 import { OverviewView, OVERVIEW_PARTS } from '@/components/reports/overview-view';
 import { ReportKitStyle } from '@/components/report-kit';
 
-const PDF_TABS = ['overview', 'comparison', 'cheapest', 'seller', 'summary', 'weekly'];  // PDF çıktısı hazır olan sekmeler (apps/web/src/components/reports/registry.tsx)
+const PDF_TABS = ['overview', 'comparison', 'heatmap', 'categories', 'cheapest', 'seller', 'summary', 'weekly'];  // PDF çıktısı hazır olan sekmeler (apps/web/src/components/reports/registry.tsx)
 
 function Inner() {
   const [tab, setTab] = useState('overview'); const [category, setCategory] = useState(''); const [q, setQ] = useState(''); const [stock, setStock] = useState('in'); const [ship, setShip] = useState(false); const [basis, setBasis] = useState('sale');
@@ -25,7 +28,7 @@ function Inner() {
   const { data, error, loading } = useLoad(async () => ({ tab, payload: sales ? await api('/reports/sales-performance') : needSeller ? null : await api(`/reports/${tab}`, { query: f }) }), [tab, JSON.stringify(f)]);
   const d: any = data && (data as any).tab === tab ? (data as any).payload : null;
   return <>
-    <Tabs value={tab} onChange={setTab} tabs={[['overview', t('reports.overview')], ['comparison', t('reports.comparison')], ['cheapest', t('reports.cheapest')], ['seller', t('reports.seller')], ['summary', t('reports.summary')], ['weekly', t('reports.weekly')], ['sales', t('reports.sales')]]} />
+    <Tabs value={tab} onChange={setTab} tabs={[['overview', t('reports.overview')], ['comparison', t('reports.comparison')], ['heatmap', t('reports.heatmap')], ['categories', t('reports.categories')], ['cheapest', t('reports.cheapest')], ['seller', t('reports.seller')], ['summary', t('reports.summary')], ['weekly', t('reports.weekly')], ['sales', t('reports.sales')]]} />
     {!sales && <div className="card"><div className="row">
       <div><label>Ürün</label><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ad / kod" /></div>
       <div><label>Kategori</label><select value={category} onChange={(e) => setCategory(e.target.value)}><option value="">Tümü</option>{(cats.data ?? []).map((c) => <option key={c}>{c}</option>)}</select></div>
@@ -36,7 +39,7 @@ function Inner() {
       <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={ship} onChange={(e) => setShip(e.target.checked)} /> Kargo dahil</label>
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
         {PDF_TABS.includes(tab) && !needSeller && <button className="btn pri" disabled={pdfBusy} onClick={async () => { setPdfBusy(true); setPdfErr(''); try { await downloadFile(`/reports/${tab}`, { ...f, ...(tab === 'overview' ? { sections: secs.length === OVERVIEW_PARTS.length ? '' : secs.join(',') } : {}), format: 'pdf' }, `${tab}.pdf`); } catch (e: any) { setPdfErr(e.message); } finally { setPdfBusy(false); } }}>{pdfBusy ? 'PDF hazırlanıyor…' : 'PDF indir'}</button>}
-        {tab !== 'overview' && <a className="btn" href={downloadUrl(`/reports/${tab}`, { ...f, format: 'xlsx' })}>{t('common.excel')}</a>}</span></div></div>}
+        {tab !== 'overview' && !needSeller && <ExportButtons path={`/reports/${tab}`} query={f} />}</span></div></div>}
     {tab === 'overview' && <div className="card"><div style={{ fontWeight: 600, marginBottom: 6 }}>PDF’e dahil edilecek bölümler</div>
       <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>{OVERVIEW_PARTS.map(([k, label]) => <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}><input type="checkbox" checked={secs.includes(k)} onChange={(e) => setSecs((cur) => e.target.checked ? OVERVIEW_PARTS.map((p) => p[0]).filter((x) => cur.includes(x) || x === k) : cur.length > 1 ? cur.filter((x) => x !== k) : cur)} />{label}</label>)}</div>
       {secs.length === 1 && <div className="sub" style={{ marginTop: 4 }}>En az bir bölüm seçili kalmalıdır.</div>}
@@ -54,6 +57,8 @@ function Inner() {
     {d && tab === 'comparison' && <div className="card tw"><table><thead><tr><th>Ürün</th><th>Paket</th><th className="r">Ragyu TL/kg</th><th>Konum</th><th className="r">En düşük</th><th className="r">Ort.</th><th className="r">Fark</th><th>Teklifler (güvenilir)</th><th>Dışlananlar</th></tr></thead><tbody>
       {d.rows.map((r: any) => <tr key={r.variantId}><td><b>{r.name}</b><div className="sub">{r.code}</div></td><td>{pack(r.packQty, r.packUnit)}</td><td className="r">{tl(r.ownUnitPrice)}{r.ownPriceApprox && <div><span className="badge b-warn" title="Aralıklı gramaj: fiyat bir adedin fiyatı, kg karşılığı orta ağırlıktan tahmin edildi">tahmini</span></div>}</td><td><PosBadge k={r.position.key} /></td><td className="r">{tl(r.stats.min)}<div className="sub">{r.stats.minSource}</div></td><td className="r">{tl(r.stats.avg)}</td><td className="r">{pct(r.position.diffPct)}</td>
         <td><details><summary>{r.stats.count} teklif</summary>{r.offers.filter((o: any) => o.eligible).map((o: any) => <div key={o.linkId} className="sub">{o.sourceName}: {tl(o.unitPrice)}</div>)}</details></td><td>{r.offers.filter((o: any) => !o.eligible).length > 0 && <details><summary>{r.offers.filter((o: any) => !o.eligible).length}</summary>{r.offers.filter((o: any) => !o.eligible).map((o: any) => <div key={o.linkId} className="sub">{o.sourceName}: {o.excludedLabel}</div>)}</details>}</td></tr>)}</tbody></table></div>}
+    {d && tab === 'heatmap' && <><ReportKitStyle /><HeatmapView rows={d.rows} data={d} /></>}
+    {d && tab === 'categories' && <><ReportKitStyle /><CategoryView rows={[]} data={d} /></>}
     {d && tab === 'cheapest' && <><ReportKitStyle /><CheapestView rows={d.rows} /></>}
     {d && tab === 'cheapest' && <div className="card tw"><table><thead><tr><th>Ürün</th><th className="r">Ragyu</th><th>En ucuz 5 güvenilir satıcı (TL/kg)</th><th>Dışlanan</th></tr></thead><tbody>{d.rows.map((r: any) => <tr key={r.variantId}><td><b>{r.name}</b><div className="sub">{pack(r.packQty, r.packUnit)}</div></td><td className="r">{tl(r.ownUnitPrice)}{r.ownPriceApprox && <div><span className="badge b-warn" title="Aralıklı gramaj: fiyat bir adedin fiyatı, kg karşılığı orta ağırlıktan tahmin edildi">tahmini</span></div>}</td><td>{r.top.map((o: any, i: number) => <div key={o.linkId}>{i + 1}. {o.sourceName} <b>{tl(o.unitPrice)}</b></div>)}{r.top.length === 0 && <span className="muted">güvenilir teklif yok</span>}</td><td>{r.excludedCount || ''}</td></tr>)}</tbody></table></div>}
     {d && tab === 'seller' && <><ReportKitStyle /><SellerView rows={d.rows} /></>}
@@ -66,4 +71,4 @@ function Inner() {
     {d && tab === 'weekly' && <div className="card tw"><div className="sub" style={{ marginBottom: 8 }}>Dönem: {dt(d.meta.from)} → {dt(d.meta.to)}. Her uçta o anda geçerli güvenilir gözlem kullanılır.</div><table><thead><tr><th>Ürün</th><th>Rakip</th><th className="r">Başlangıç</th><th className="r">Bitiş</th><th className="r">Değişim</th><th>Not</th></tr></thead><tbody>{d.rows.flatMap((r: any) => r.changes.map((c: any, i: number) => <tr key={r.variantId + i}><td>{i === 0 ? <b>{r.name}</b> : ''}{i === 0 && r.ownChangePct && <div className="sub">Ragyu {pct(r.ownChangePct)}</div>}</td><td>{c.sourceName}</td><td className="r">{n(c.startUnitPrice)}</td><td className="r">{n(c.endUnitPrice)}</td><td className="r" style={{ color: Number(c.changePct) > 0 ? 'var(--bad)' : Number(c.changePct) < 0 ? 'var(--good)' : undefined }}>{c.changePct !== null ? `${pct(c.changePct)}` : '—'}</td><td className="sub">{c.note}</td></tr>))}{d.rows.length === 0 && <tr><td colSpan={6} className="muted">Dönemde karşılaştırılabilir veri yok.</td></tr>}</tbody></table></div>}
   </>;
 }
-export default function Page() { return <Shell title="Raporlar" sub="Her rapor Excel olarak indirilebilir; hesaba katılan ve dışlanan teklifler görülebilir."><Inner /></Shell>; }
+export default function Page() { return <Shell title="Raporlar" sub="Her rapor Excel veya CSV olarak indirilebilir; hesaba katılan ve dışlanan teklifler görülebilir."><Inner /></Shell>; }
