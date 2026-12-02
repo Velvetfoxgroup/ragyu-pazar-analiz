@@ -5,7 +5,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import Decimal from 'decimal.js';
 import type { Pool } from 'pg';
-import { comparison, toXlsx, tx, UNITS, parsePrice, normalizeUnitToken, listAdapters, findMismatches, analyzePack, PACK_ISSUE_LABEL, ROLE_LABELS, ROLES, POSITION_LABEL } from '@ragyu/core';
+import { comparison, toXlsx, tx, UNITS, parsePrice, normalizeUnitToken, listAdapters, findMismatches, analyzePack, buildPeriods, PACK_ISSUE_LABEL, ROLE_LABELS, ROLES, POSITION_LABEL } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom } from './infra';
 import { parseFilters } from './reports.controller';
 
@@ -131,7 +131,7 @@ export class CatalogController {
     const page = Math.max(1, Number(q.page ?? 1)); const size = Math.min(200, Math.max(1, Number(q.pageSize ?? 25)));
     return { meta: rep.meta, total: rows.length, page, pageSize: size,
       packIssueCount: rows.filter((r) => r.packAnalysis.issue).length,
-      rows: rows.slice((page - 1) * size, page * size).map((r) => ({ ...r, packIssue: r.packAnalysis.issue, packIssueLabel: r.packAnalysis.issue ? PACK_ISSUE_LABEL[r.packAnalysis.issue] : null, packSuggestion: r.packAnalysis.suggestion, offers: undefined, offerCount: r.offers.length, eligibleCount: r.stats.count, pendingCount: r.offers.filter((o) => o.linkStatus !== 'approved').length })) };
+      rows: rows.slice((page - 1) * size, page * size).map((r) => ({ ...r, packIssue: r.packAnalysis.issue, packIssueLabel: r.packAnalysis.issue ? PACK_ISSUE_LABEL[r.packAnalysis.issue] : null, packSuggestion: r.packAnalysis.suggestion, offers: undefined, outOfStockCount: r.offers.filter((o) => o.eligible && o.inStock === false).length, discountCount: r.offers.filter((o) => o.eligible && !!o.listPrice && Number(o.listPrice) > Number(o.salePrice ?? 0)).length, offerCount: r.offers.length, eligibleCount: r.stats.count, pendingCount: r.offers.filter((o) => o.linkStatus !== 'approved').length })) };
   }
 
   @Get('products/:id')
@@ -158,6 +158,46 @@ export class CatalogController {
       out.push({ variant: v, comparison: row, urls, history, ownHistory: own, ownUrls });
     }
     return { product: p, variants: out };
+  }
+
+  /**
+   * Bir varyantın fiyat / stok / indirim zaman çizgisi (rakip bazında). Yalnızca güvenilir gözlemler; değişmeyen ardışık noktalar
+   * sıkıştırılır. `days=0` tüm geçmiş. Olaylar price_events tablosundan gelir (kampanya ve stoksuz dönemler olaylardan türetilir).
+   */
+  @Get('variants/:variantId/timeline')
+  async timeline(@CurrentUser() u: AuthUser, @Param('variantId') variantId: string, @Query('days') daysQ?: string) {
+    const v = (await this.db.query('SELECT 1 FROM product_variants WHERE id=$1 AND org_id=$2', [variantId, u.orgId])).rows[0];
+    if (!v) throw httpErr(404, 'Paket bulunamadı.', 'not_found');
+    const days = [0, 30, 90, 180, 365].includes(Number(daysQ)) ? Number(daysQ) : 90;
+    const since = days ? new Date(Date.now() - days * 86400_000) : new Date(0);
+    const links = `SELECT competitor_product_id FROM product_links WHERE variant_id=$1 AND org_id=$2 AND status IN ('approved','review','suggested')`;
+    const obs = (await this.db.query(
+      `SELECT o.competitor_product_id AS cp_id, o.tracked_url_id, o.observed_at, o.sale_price, o.unit_price, o.base_unit, o.list_price, o.discount_pct, o.in_stock, s.name AS source_name, cp.title
+         FROM price_observations o JOIN competitor_products cp ON cp.id=o.competitor_product_id JOIN sources s ON s.id=cp.source_id
+        WHERE o.competitor_product_id IN (${links}) AND o.quality='ok' AND o.observed_at >= $3 ORDER BY o.competitor_product_id, o.observed_at LIMIT 20000`, [variantId, u.orgId, since])).rows;
+    const series = new Map<string, any>();
+    for (const o of obs) {
+      let sr = series.get(o.cp_id); if (!sr) series.set(o.cp_id, sr = { id: o.cp_id, name: o.source_name, title: o.title, points: [] as any[] });
+      const last = sr.points[sr.points.length - 1];
+      const pt = { t: new Date(o.observed_at).getTime(), sale: o.sale_price, unit: o.unit_price, per: o.base_unit === 'ml' ? 'l' : 'kg', list: o.list_price, discountPct: o.discount_pct, inStock: o.in_stock, trackedUrlId: o.tracked_url_id };
+      if (!last || last.sale !== pt.sale || last.unit !== pt.unit || last.list !== pt.list || last.inStock !== pt.inStock) sr.points.push(pt); else last.lastSeen = pt.t;
+    }
+    // aynı satıcının birden çok ürün kaydı varsa ürün adıyla ayırt edilir
+    const names = new Map<string, number>(); for (const sr of series.values()) names.set(sr.name, (names.get(sr.name) ?? 0) + 1);
+    for (const sr of series.values()) if ((names.get(sr.name) ?? 0) > 1) sr.name = `${sr.name} · ${String(sr.title ?? '').slice(0, 30)}`;
+    const ev = (await this.db.query(
+      `SELECT e.*, s.name AS source_name FROM price_events e JOIN competitor_products cp ON cp.id=e.competitor_product_id JOIN sources s ON s.id=cp.source_id
+        WHERE e.competitor_product_id IN (${links}) ORDER BY e.occurred_at, e.id`, [variantId, u.orgId])).rows;
+    const evs = ev.map((e) => ({ trackedUrlId: e.tracked_url_id, type: e.event_type, occurredAt: new Date(e.occurred_at).toISOString(), discountPct: e.discount_pct, listPrice: e.list_price, newPrice: e.new_price, campaign: e.campaign }));
+    const periods = buildPeriods(evs);
+    const urlSource = new Map(ev.map((e) => [e.tracked_url_id, e.source_name]));
+    const cutoff = since.getTime();
+    const label = (p: any) => ({ ...p, sourceName: urlSource.get(p.trackedUrlId) ?? '' });
+    return {
+      days, series: [...series.values()],
+      periods: { campaigns: periods.campaigns.filter((p) => !p.end || new Date(p.end).getTime() >= cutoff).map(label), stockouts: periods.stockouts.filter((p) => !p.end || new Date(p.end).getTime() >= cutoff).map(label) },
+      events: ev.filter((e) => !e.is_initial && new Date(e.occurred_at).getTime() >= cutoff).slice(-200).reverse().map((e) => ({ id: e.id, type: e.event_type, at: e.occurred_at, sourceName: e.source_name, oldPrice: e.old_price, newPrice: e.new_price, changePct: e.change_pct, discountPct: e.discount_pct, oldDiscountPct: e.old_discount_pct, listPrice: e.list_price })),
+    };
   }
 
   @Perm('catalog:write') @Post('products')
