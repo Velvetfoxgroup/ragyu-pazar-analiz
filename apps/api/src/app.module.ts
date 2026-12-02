@@ -11,9 +11,11 @@ import { ReportsController } from './reports.controller';
 import { MiscController } from './misc.controller';
 import { OwnPricesController } from './own-prices.controller';
 import { ExportController } from './export.controller';
+import { AnnotationsController } from './annotations.controller';
+import { DiscoveryController } from './discovery.controller';
 
 @Module({
-  controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController, OwnPricesController, ExportController],
+  controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController, OwnPricesController, ExportController, AnnotationsController, DiscoveryController],
   providers: [{ provide: DB, useFactory: () => getPool() }, QueueService, ReportPdfService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}
