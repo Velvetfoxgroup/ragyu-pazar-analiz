@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer-core';
 import { httpErr } from './infra';
 
 /** PDF çıktısı olan raporlar (web tarafında apps/web/src/components/reports/registry.tsx ile aynı adlar). */
-export const PDF_REPORTS: Record<string, { file: string }> = { comparison: { file: 'urun-karsilastirma' }, overview: { file: 'genel-ozet' }, cheapest: { file: 'en-ucuz-saticilar' }, seller: { file: 'satici-kiyas' }, summary: { file: 'fiyat-ozeti' }, weekly: { file: 'donemsel-fiyat-degisimi' } };
+export const PDF_REPORTS: Record<string, { file: string }> = { comparison: { file: 'urun-karsilastirma' }, overview: { file: 'genel-ozet' }, cheapest: { file: 'en-ucuz-saticilar' }, seller: { file: 'satici-kiyas' }, summary: { file: 'fiyat-ozeti' }, weekly: { file: 'donemsel-fiyat-degisimi' }, heatmap: { file: 'fiyat-isi-haritasi' }, categories: { file: 'kategori-raporu' } };
 /** Baskı sayfasına iletilen süzgeç parametreleri (başka hiçbir parametre iletilmez). */
 const FILTER_KEYS = ['category', 'q', 'stock', 'includeShipping', 'priceBasis', 'sellerSourceId', 'sellerSourceIds', 'sections', 'from', 'to'];
 

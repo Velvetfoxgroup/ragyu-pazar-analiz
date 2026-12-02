@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { api } from '@/lib/api';
 import { Shell, useLoad, Err, Loading, useMe, can, LinkBadge, RunBadge } from '@/components/ui';
 import { dt, ago, pct, n } from '@/lib/format';
+import { ExportButtons } from '@/components/export-buttons';
 
 const ALERT_LABEL: Record<string, string> = { price_jump: 'Fiyat sıçraması', qty_doubt: 'Gramaj şüphesi', match_issue: 'Eşleşme sorunu', scrape_failing: 'Toplama hatası', stale_source: 'Güncel olmayan kaynak', content_mismatch: 'Ürün içeriği uyuşmuyor', own_price_failing: 'Ragyu fiyatı okunamadı', own_price_jump: 'Ragyu fiyat sıçraması (onay bekliyor)' };
 
@@ -14,6 +15,7 @@ function Inner() {
   return (
     <>
       <Err msg={msg} />
+      <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 8 }}><ExportButtons size="sm" path="/export/worklist" /></div>
       <div className="grid g4" style={{ marginBottom: 16 }}>
         <div className="stat"><b>{w.pendingLinks.length}</b><span>Onay bekleyen eşleşme</span></div><div className="stat"><b>{w.failedScrapes.length}</b><span>Başarısız tarama</span></div>
         <div className="stat"><b>{w.qtyDoubts.length}</b><span>Gramaj belirsizliği</span></div><div className="stat"><b>{w.bigChanges.length}</b><span>Önemli fiyat değişimi (≥%10, 7 gün)</span></div>

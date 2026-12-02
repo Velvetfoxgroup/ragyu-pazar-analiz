@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { Shell, useLoad, Err, Loading, FreshBadge, Modal, Field, Tabs, useMe, can } from '@/components/ui';
 import { ago, dt } from '@/lib/format';
+import { ExportButtons } from '@/components/export-buttons';
 
 function AutoPassive({ auto, onSaved }: { auto: { enabled: boolean; days: number }; onSaved: () => void }) {
   const [on, setOn] = useState(auto.enabled); const [days, setDays] = useState(String(auto.days)); const [m, setM] = useState<string | null>(null);
@@ -22,6 +23,7 @@ function Inner() {
   const [tab, setTab] = useState('sources'); const [add, setAdd] = useState(false); const [f, setF] = useState({ name: '', domain: '', adapterKey: 'generic-html', checkIntervalMinutes: 360 }); const [err, setErr] = useState<string | null>(null); const [ed, setEd] = useState<{ id: string; name: string; v: string } | null>(null); const [edErr, setEdErr] = useState<string | null>(null);
   return <>
     <Tabs value={tab} onChange={setTab} tabs={[['sources', 'Kaynaklar'], ['failed', `Hata veren ürünler${failing.data ? ` (${failing.data.items.length})` : ''}`], ['passive', `Pasif ürünler${passive.data ? ` (${passive.data.length})` : ''}`]]} />
+    <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 8 }}><ExportButtons size="sm" path={`/export/${tab === 'sources' ? 'sources' : tab === 'failed' ? 'failing-urls' : 'passive-urls'}`} /></div>
     <Err msg={error} /><Loading on={loading && !data} />
     {tab === 'sources' && data && <div className="card tw">{can(me, 'source:manage') && <div className="row" style={{ marginBottom: 10 }}><button className="btn pri" onClick={() => setAdd(true)}>+ Kaynak ekle</button><button className="btn" title="Genel adaptörde kalmış kaynaklara, alan adı bilinen site adaptörünü atar" onClick={async () => { const r = await api<any>('/sources/assign-adapters', { method: 'POST' }); alert(r.changed.length ? r.changed.map((c: any) => `${c.domain} → ${c.adapter}`).join('\n') : (data?.sources?.length ? 'Genel adaptörde kalmış, alan adı bilinen kaynak yok (adaptörler zaten atanmış). Bilinen siteler: etineniyisi, nebyandogal, organikasap, tazedirekt, macrocenter, migros, fumeci, dilekgurme, amasya.' : 'Henüz kaynak yok. Önce “İçe / dışa aktar” sayfasından rakip URL’lerini içe aktarın; kaynaklar ve adaptörleri otomatik oluşur.')); reload(); }}>Site adaptörlerini ata</button></div>}
       <table><thead><tr><th>Kaynak</th><th>Adaptör</th><th>Veri durumu</th><th>Son deneme</th><th>Son başarılı kontrol</th><th className="r">İzlenen URL</th><th className="r">Hatalı</th><th>Aralık</th><th></th></tr></thead><tbody>

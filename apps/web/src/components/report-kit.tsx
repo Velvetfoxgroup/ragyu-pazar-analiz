@@ -75,6 +75,17 @@ export function Bars({ rows, color, format }: { rows: { label: string; sub?: str
     <div className="rk-val">{f(r.value)}</div></div>)}</div>;
 }
 
+/** Isı haritası hücre rengi: v = Ragyu'nun rakibe göre yüzde farkı (pozitif: Ragyu pahalı → kırmızı, negatif: ucuz → yeşil); ±%15'te en koyu ton. */
+export const heatBg = (v: number | null | undefined): string | undefined => {
+  if (v === null || v === undefined || !Number.isFinite(v) || v === 0) return undefined;
+  const a = Math.round(14 + 46 * Math.min(1, Math.abs(v) / 15));
+  return `color-mix(in srgb, ${v > 0 ? 'var(--bad)' : 'var(--good)'} ${a}%, transparent)`;
+};
+export function HeatLegend() {
+  const steps = [-15, -8, -3, 0, 3, 8, 15];
+  return <div className="rk-legend" aria-label="Renk skalası"><span>Ragyu daha ucuz</span>{steps.map((v) => <span key={v}><i style={{ width: 26, height: 13, background: heatBg(v) ?? 'var(--line)', border: '1px solid var(--line)' }} />{v > 0 ? '+' : ''}{v}%</span>)}<span>Ragyu daha pahalı</span></div>;
+}
+
 export function Insights({ items }: { items: string[] }) {
   return <section className="rk-card rk-insights"><h3>Özet yorum</h3><ul>{items.map((s, i) => <li key={i}>{s}</li>)}</ul><div className="sub">Yorumlar rapordaki verilerden kurallarla otomatik üretilir.</div></section>;
 }
