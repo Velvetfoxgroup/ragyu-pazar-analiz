@@ -7,6 +7,7 @@ import { toBase, unitPrice } from './units';
 import { findMismatches } from './matching';
 import { learnSiteName } from './site-names';
 import { getAutoPassive, deactivateUrls } from './passive';
+import { discountPct, recordEvents } from './events';
 
 export type Fetcher = (url: string) => Promise<FetchResult>;
 export interface CheckOptions { trigger: 'scheduled' | 'manual' | 'retry'; userId?: string | null; fetcher?: Fetcher; now?: () => Date; skipRateWait?: boolean }
@@ -174,12 +175,14 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
 
   const obs = await db.query(
     `INSERT INTO price_observations(org_id,tracked_url_id,competitor_product_id,scrape_run_id,url,observed_at,list_price,sale_price,currency,
-        pack_qty,pack_unit,qty_source,base_qty,base_unit,unit_price,in_stock,campaign,shipping_fee,multibuy_min,product_title,quality,quality_reasons,raw)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id`,
+        pack_qty,pack_unit,qty_source,base_qty,base_unit,unit_price,in_stock,campaign,shipping_fee,multibuy_min,product_title,quality,quality_reasons,raw,discount_pct)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id`,
     [orgId, t.id, t.competitor_product_id, runId, t.url, at, ex.listPrice, ex.salePrice, ex.currency ?? 'TRY',
       qty?.qty ?? null, qty?.unit ?? null, qtySource, base?.qty.toString() ?? null, base?.unit ?? null, up?.value.toString() ?? null,
-      ex.inStock, ex.campaign, ex.shippingFee, ex.multibuyMin, ex.title, quality, JSON.stringify(reasons), JSON.stringify({ method: ex.method, extracted: ex })]);
+      ex.inStock, ex.campaign, ex.shippingFee, ex.multibuyMin, ex.title, quality, JSON.stringify(reasons), JSON.stringify({ method: ex.method, extracted: ex }), discountPct(ex.listPrice, ex.salePrice)]);
   const obsId: string = obs.rows[0].id;
+  // Fiyat / stok / indirim olayları (ek kayıt; hata taramayı bozmaz).
+  try { await recordEvents(db, obsId); } catch (e: any) { console.error('olay kaydı yazılamadı:', e?.message ?? e); }
 
   if (!expected && qty && qtySource === 'page') {
     await db.query(`UPDATE competitor_products SET attrs = attrs || $2::jsonb WHERE id=$1`, [t.competitor_product_id, JSON.stringify({ pack_qty: qty.qty, pack_unit: qty.unit })]);

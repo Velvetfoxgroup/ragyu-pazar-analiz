@@ -55,7 +55,12 @@ function fromJsonLd($: cheerio.CheerioAPI): Partial<Extracted> | null {
   const price = offer?.price ?? offer?.lowPrice;
   const p = parsePrice(price === undefined ? null : String(price), { dotDecimal: true });
   const avail = String(offer?.availability ?? '');
+  // Üstü çizili (liste) fiyat: schema.org priceSpecification içinde ListPrice / StrikethroughPrice / MSRP türünde verilebilir.
+  const specs = Array.isArray(offer?.priceSpecification) ? offer.priceSpecification : offer?.priceSpecification ? [offer.priceSpecification] : [];
+  const ls = specs.find((x: any) => /ListPrice|Strikethrough|SRP/i.test(String(x?.priceType ?? '')));
+  const lp = ls?.price !== undefined ? parsePrice(String(ls.price), { dotDecimal: true }) : null;
   return {
+    listPrice: lp && p && lp.gt(p) ? lp.toString() : null,
     title: txt(found.name), brand: txt(typeof found.brand === 'object' ? found.brand?.name : found.brand),
     salePrice: p ? p.toString() : null, currency: offer?.priceCurrency ?? null,
     inStock: avail ? /InStock|LimitedAvailability/i.test(avail) : null,
