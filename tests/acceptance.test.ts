@@ -338,7 +338,23 @@ describe('Denetim kayıtları', () => {
     const me = (await admin.get('/api/users')).body.users.find((u: any) => u.username === 'izleyici1');
     await patch(admin, `/api/users/${me.id}`, { role: 'editor' }); await patch(admin, `/api/users/${me.id}`, { role: 'viewer' });
     const l2 = (await admin.get('/api/audit').query({ action: 'user.role_changed' })).body; expect(l2[0].details).toMatchObject({ from: 'editor', to: 'viewer' });
-    expect((await approver.get('/api/audit')).status).toBe(200); expect((await editor.get('/api/audit')).status).toBe(403);
+    expect((await approver.get('/api/audit')).status).toBe(403); expect((await editor.get('/api/audit')).status).toBe(403); expect((await approver.get('/api/audit/meta')).status).toBe(403);
+  });
+
+  it('İşlem kaydı sekmesi: yalnızca yönetici; kişi, konu, tarih ve arama süzgeci; girişin hatalısı ve çıkış da kaydedilir', async () => {
+    const bad = await agent().post('/api/auth/login').set(H).send({ username: 'onay1', password: 'yanlis-parola-1' }); expect(bad.status).toBe(401);
+    const tmp = await login('onay1', 'Yeni-Parola-onay19'); await post(tmp.a, '/api/auth/logout');
+    const all = (await admin.get('/api/audit').query({ limit: 500 })).body; const acts = new Set(all.map((a: any) => a.action));
+    expect(acts.has('auth.login_failed')).toBe(true); expect(acts.has('auth.logout')).toBe(true);
+    const meta = (await admin.get('/api/audit/meta')).body; expect(meta.total).toBeGreaterThan(5); expect(meta.actors.some((n: string) => n.includes('onay1'))).toBe(true); expect(meta.actions).toContain('auth.login_failed');
+    const byActor = (await admin.get('/api/audit').query({ actorExact: meta.actors.find((n: string) => n.includes('onay1')), limit: 500 })).body;
+    expect(byActor.length).toBeGreaterThan(0); expect(byActor.every((a: any) => a.actor_name.includes('onay1'))).toBe(true);
+    const users = (await admin.get('/api/audit').query({ category: 'user', limit: 500 })).body; expect(users.length).toBeGreaterThan(0); expect(users.every((a: any) => a.action.startsWith('user.'))).toBe(true);
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await admin.get('/api/audit/meta').query({ from: today, to: today })).body.total).toBeGreaterThan(5);
+    expect((await admin.get('/api/audit/meta').query({ from: '2000-01-01', to: '2000-01-02' })).body.total).toBe(0);
+    expect((await admin.get('/api/audit').query({ q: 'onay1', limit: 500 })).body.length).toBeGreaterThan(0);
+    const csv = await admin.get('/api/export/audit').query({ format: 'csv', category: 'auth' }); expect(csv.status).toBe(200); expect(csv.text).toContain('auth.');
   });
 
   it('oturum çıkışı oturumu kapatır; sağlık kontrolü açık', async () => {

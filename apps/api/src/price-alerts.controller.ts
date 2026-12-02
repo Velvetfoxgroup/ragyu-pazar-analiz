@@ -37,6 +37,7 @@ export class PriceAlertsController {
     const b = parse(z.object({ ids: z.array(z.string().uuid()).max(500).optional(), all: z.boolean().optional() }), body);
     if (!b.all && !b.ids?.length) throw httpErr(400, 'Okundu işaretlenecek alarm seçilmedi.', 'validation');
     const r = await this.db.query(`UPDATE price_alert_events SET status='read', read_at=now(), read_by=$2 WHERE org_id=$1 AND status='open' AND ($3::boolean OR id = ANY($4::uuid[]))`, [u.orgId, u.id, !!b.all, b.ids ?? []]);
+    await auditFrom(this.db, u, 'price_alert.read', 'price_alert', undefined, { count: r.rowCount, all: !!b.all });
     return { updated: r.rowCount };
   }
 
