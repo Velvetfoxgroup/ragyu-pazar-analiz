@@ -18,6 +18,8 @@ backups/
 
 # Marka logosu (küçültülmüş, web için) depoda tutulur
 !apps/web/public/ragyu-logo.png
+# Yardım / kullanım kılavuzu ekran görüntüleri
+!apps/web/public/yardim/*.png
 
 # Statik demo önizleme
 !docs/onizleme/

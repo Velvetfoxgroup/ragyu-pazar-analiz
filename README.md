@@ -22,6 +22,12 @@ docker compose exec api node_modules/.bin/tsx apps/sample-site/seed.ts   # katal
 ```
 Demo verisi **gerçek rakip verisi değildir**; yerel bir sahte rakip sitesinden gelir. Varsayılan kullanıcı/şifre yoktur; ilk yönetici için docs/KURULUM.md.
 
+## Yardım / kullanım kılavuzu
+Uygulamada sol menüde **Yardım** sayfası vardır: ekran görüntülü, aramalı (Türkçe karakter ve yazım hatasına toleranslı, “Bunu mu demek istediniz?” önerili) kullanım kılavuzu. İçerik tek kaynaktadır: `apps/web/src/help/content.ts` (yeni özellik eklenince ilgili konuyu buradan güncelleyin). Ekran görüntüleri `apps/web/public/yardim/` altındadır ve demo veriyle şu komutla yeniden üretilir:
+```bash
+E2E_USER=demo E2E_PASS=... node tools/yardim-goruntu-al.cjs [çıktı-klasörü] [panel,urunler]
+```
+
 ## Geliştirme
 ```bash
 npm install && npm run build -w @ragyu/core
