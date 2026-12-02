@@ -945,3 +945,58 @@ describe('Isı haritası, kategori raporu ve CSV/Excel dışa aktarma', () => {
     expect(Number((await getPool().query(`SELECT count(*) n FROM audit_log WHERE action='table.exported'`)).rows[0].n)).toBeGreaterThan(5);
   });
 });
+
+describe('Not, etiket ve yeni ürün keşfi', () => {
+  let A: any; let E: any; let E2: any; let V: any; let pid: string; let sid: string;
+  it('hazırlık: oturumlar, ürün ve kaynak', async () => {
+    A = (await login('yonetici', 'Guclu-Parola-12')).a;
+    const mk = async (username: string, role: string) => { const r = await post(A, '/api/users', { username, displayName: username, role }); expect(r.status).toBe(201); const x = await login(username, r.body.temporaryPassword); await post(x.a, '/api/auth/password', { currentPassword: r.body.temporaryPassword, newPassword: 'Yeni-Parola-' + username + '7' }); return (await login(username, 'Yeni-Parola-' + username + '7')).a; };
+    E = await mk('not-editor', 'editor'); E2 = await mk('not-editor2', 'editor'); V = await mk('not-izleyici', 'viewer');
+    const pr = await post(E, '/api/products', { code: 'NOT-1', name: 'Not Deneme Ürünü', category: 'NOT-KAT', variants: [{ sku: 'NOT-1', packQty: 1, packUnit: 'kg', price: 100 }] }); expect(pr.status).toBe(201); pid = pr.body.id;
+    sid = (await E.get('/api/sources')).body.sources[0].id;
+  });
+
+  it('etiket: ekle, büyük/küçük harf tekilleştirilir, listede ve filtrede görünür; kaldırılınca etiket temizlenir; yetki ve doğrulama', async () => {
+    expect((await E.put(`/api/annotations/product/${pid}/tags`).set(H).send({ tags: ['Önemli', 'önemli', 'Kampanya'] })).body.tags).toEqual(['Önemli', 'Kampanya']);
+    expect((await E.put(`/api/annotations/source/${sid}/tags`).set(H).send({ tags: ['Pahalı rakip'] })).status).toBe(200);
+    const list = (await V.get('/api/products').query({ tag: 'önemli', pageSize: 200 })).body; expect(list.rows.map((r: any) => r.code)).toEqual(['NOT-1']); expect(list.rows[0].tags).toEqual(['Kampanya', 'Önemli']);
+    expect((await V.get('/api/products').query({ tag: 'olmayan' })).body.total).toBe(0);
+    expect((await V.get('/api/sources')).body.sources.find((s: any) => s.id === sid).tags).toEqual(['Pahalı rakip']);
+    const tags = (await V.get('/api/tags')).body; expect(tags.find((t: any) => t.name === 'Önemli')).toMatchObject({ product_count: 1, source_count: 0 });
+    expect((await V.put(`/api/annotations/product/${pid}/tags`).set(H).send({ tags: ['x'] })).status).toBe(403);
+    expect((await E.put(`/api/annotations/product/${pid}/tags`).set(H).send({ tags: Array.from({ length: 21 }, (_, i) => 't' + i) })).status).toBe(400);
+    expect((await E.put(`/api/annotations/kedi/${pid}/tags`).set(H).send({ tags: [] })).status).toBe(404);
+    await E.put(`/api/annotations/product/${pid}/tags`).set(H).send({ tags: [] });
+    expect((await V.get('/api/tags')).body.find((t: any) => t.name === 'Önemli')).toBeUndefined();
+  });
+
+  it('not: yazma yetkisi, boş not reddi, yalnızca yazan veya yönetici siler; denetime yazılır', async () => {
+    const n = await post(E, `/api/annotations/product/${pid}/notes`, { body: 'Rakip kampanya yapıyor.' }); expect(n.status).toBe(201);
+    expect((await post(E, `/api/annotations/product/${pid}/notes`, { body: '   ' })).status).toBe(400);
+    expect((await post(V, `/api/annotations/product/${pid}/notes`, { body: 'x' })).status).toBe(403);
+    const got = (await V.get(`/api/annotations/product/${pid}`)).body; expect(got.notes).toHaveLength(1); expect(got.notes[0]).toMatchObject({ body: 'Rakip kampanya yapıyor.', created_by_name: 'not-editor', canDelete: false });
+    expect((await V.get('/api/products').query({ q: 'NOT-1' })).body.rows[0].noteCount).toBe(1);
+    expect((await E2.delete(`/api/notes/${n.body.id}`).set(H)).status).toBe(403);
+    expect((await A.delete(`/api/notes/${n.body.id}`).set(H)).status).toBe(200);
+    expect((await V.get(`/api/annotations/product/${pid}`)).body.notes).toHaveLength(0);
+    expect(Number((await getPool().query(`SELECT count(*) n FROM audit_log WHERE action IN ('note.added','note.deleted','tags.set')`)).rows[0].n)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('yeni ürün keşfi: bağlanmamış rakip ürünü öneriyle listelenir; yok say/geri al; eşleştirilince listeden kalkar; yetkiler', async () => {
+    const cp = await post(E, '/api/competitor-products', { sourceId: sid, title: 'Not Deneme Ürünü 1 kg' }); expect(cp.status).toBe(201); const cid = cp.body.id;
+    const d = (await V.get('/api/discovery')).body; const it1 = d.items.find((x: any) => x.id === cid);
+    expect(it1).toBeTruthy(); expect(it1.isNew).toBe(true); expect(d.newCount).toBeGreaterThan(0); expect(it1.suggestions[0]).toMatchObject({ productName: 'Not Deneme Ürünü' }); expect(it1.suggestions[0].score).toBeGreaterThan(50);
+    expect((await post(V, `/api/discovery/${cid}/dismiss`, {})).status).toBe(403);
+    expect((await post(E, `/api/discovery/${cid}/dismiss`, {})).status).toBe(201);
+    expect((await V.get('/api/discovery')).body.items.some((x: any) => x.id === cid)).toBe(false);
+    expect((await V.get('/api/discovery').query({ dismissed: '1' })).body.items.find((x: any) => x.id === cid).dismissed).toBe(true);
+    expect((await post(E, `/api/discovery/${cid}/dismiss`, { dismissed: false })).status).toBe(201);
+    expect((await V.get('/api/discovery').query({ days: '7' })).body.items.some((x: any) => x.id === cid)).toBe(true);
+    const v = (await E.get(`/api/products/${pid}`)).body.variants[0].variant.id;
+    expect((await post(E, '/api/links', { variantId: v, competitorProductId: cid })).status).toBe(201);
+    expect((await V.get('/api/discovery')).body.items.some((x: any) => x.id === cid)).toBe(false); // onay bekleyen eşleşme açıldı
+    expect((await post(E, '/api/discovery/00000000-0000-0000-0000-000000000000/dismiss', {})).status).toBe(404);
+    expect((await V.get('/api/export/discovery').query({ format: 'csv' })).status).toBe(200);
+    expect((await agent().get('/api/discovery')).status).toBe(401);
+  });
+});

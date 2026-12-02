@@ -4,7 +4,7 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import type { Pool } from 'pg';
-import { can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, unlearnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost, deactivateUrls, activateUrls, getAutoPassive, setAutoPassive } from '@ragyu/core';
+import { annotationMaps, can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, unlearnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost, deactivateUrls, activateUrls, getAutoPassive, setAutoPassive } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom, QueueService } from './infra';
 
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'adet']);
@@ -31,9 +31,10 @@ export class CompetitorsController {
               (SELECT count(*)::int FROM competitor_products c WHERE c.source_id=s.id) AS product_count
          FROM sources s WHERE s.org_id=$1 ORDER BY lower(s.name)`, [u.orgId]);
     const now = Date.now();
+    const ann = await annotationMaps(this.db, u.orgId, 'source', r.rows.map((s) => s.id));
     return { adapters: listAdapters(), sources: r.rows.map((s) => {
       const age = s.last_success_at ? (now - new Date(s.last_success_at).getTime()) / 3600_000 : null;
-      return { ...s, freshness: !s.active ? 'inactive' : age === null ? 'never' : age > s.stale_after_hours ? 'stale' : 'fresh', ageHours: age };
+      return { ...s, tags: ann.tags.get(s.id) ?? [], noteCount: ann.notes.get(s.id) ?? 0, freshness: !s.active ? 'inactive' : age === null ? 'never' : age > s.stale_after_hours ? 'stale' : 'fresh', ageHours: age };
     }) };
   }
 

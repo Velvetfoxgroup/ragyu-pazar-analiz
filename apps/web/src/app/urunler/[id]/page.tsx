@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { ReassignModal } from '@/components/reassign-modal';
 import { useParams } from 'next/navigation';
 import { api } from '@/lib/api';
+import { NotesTagsBody } from '@/components/notes-tags';
 import { Shell, useLoad, Err, Loading, PosBadge, ProductImage, LinkBadge, RunBadge, Modal, Field, useMe, can, LineChart, COLORS, Tabs } from '@/components/ui';
 import { tl, n, pct, dt, ago, pack } from '@/lib/format';
 import { ProductHistory } from '@/components/product-history';
@@ -136,6 +137,7 @@ function Inner() {
   const p = data.product;
   return <><div className="card"><div className="row" style={{ justifyContent: 'space-between' }}><div className="row" style={{ flexWrap: 'nowrap', gap: 14 }}><ProductImage src={p.image_url} size={120} alt={p.name} /><div><b>{p.name}</b><div className="sub">{p.code} · {p.brand ?? '—'} · {p.category ?? '—'} · kaynak: {p.source}</div></div></div>
     {can(me, 'catalog:write') && <button className="btn" onClick={async () => { await api(`/products/${id}`, { method: 'PATCH', body: { active: !p.active } }); reload(); }}>{p.active ? 'Pasife al' : 'Aktif et'}</button>}</div></div>
+    <div className="card"><h3>Not ve etiketler</h3><NotesTagsBody type="product" id={id} /></div>
     {data.variants.map((v: any) => <Variant key={v.variant.id} v={v} me={me} reload={reload} />)}
     {can(me, 'catalog:write') && <ProductHistory productId={id} />}</>;
 }
