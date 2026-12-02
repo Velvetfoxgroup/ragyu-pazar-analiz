@@ -1,7 +1,7 @@
 import { Controller, Get, Inject, Param, Query, Res } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { can, toXlsx, toCsv, XlsxCol, worklist, unmatched, priceChanges } from '@ragyu/core';
-import { DB, CurrentUser, AuthUser, httpErr, auditFrom } from './infra';
+import { DB, CurrentUser, AuthUser, httpErr, auditFrom, auditFilter } from './infra';
 import { XLSX } from './reports.controller';
 
 const dtTr = (v: any) => (v ? new Date(v).toLocaleString('tr-TR') : '');
@@ -102,9 +102,7 @@ export class ExportController {
     }
     if (table === 'audit') {
       if (!can(u.role, 'audit:read')) throw httpErr(403, 'Bu işlem için yetkiniz yok.', 'forbidden');
-      const p: any[] = [org]; let w = 'org_id=$1';
-      if (q.action) { p.push(q.action + '%'); w += ` AND action LIKE $${p.length}`; }
-      if (q.actor) { p.push(`%${q.actor.toLowerCase()}%`); w += ` AND lower(actor_name) LIKE $${p.length}`; }
+      const { where: w, params: p } = auditFilter(org, q);
       const r = await this.db.query(`SELECT at, actor_name, action, entity_type, details FROM audit_log WHERE ${w} ORDER BY at DESC, id DESC LIMIT 20000`, p);
       return { title: 'Denetim kayıtları', file: 'denetim-kayitlari', meta: [], rows: r.rows.map((x) => ({ ...x, at: dtTr(x.at), details: x.details ? JSON.stringify(x.details) : '' })), cols: [{ header: 'Zaman', key: 'at', width: 20 }, { header: 'Kişi', key: 'actor_name', width: 20 }, { header: 'İşlem', key: 'action', width: 28 }, { header: 'Varlık', key: 'entity_type' }, { header: 'Ayrıntı', key: 'details', width: 80 }] };
     }

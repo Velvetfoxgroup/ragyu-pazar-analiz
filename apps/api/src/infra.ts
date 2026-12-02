@@ -78,6 +78,21 @@ export class QueueService {
   }
 }
 
+/** Islem kaydi suzgeci (liste ve Excel/CSV ayni kurali kullanir). Tarihler Istanbul saatiyle gun basi/sonu sayilir. */
+const likeEsc = (s: string) => s.replace(/[\\%_]/g, (c) => '\\' + c);
+export function auditFilter(orgId: string, q: Record<string, string>) {
+  const p: any[] = [orgId]; let w = 'org_id=$1';
+  if (q.action) { p.push(likeEsc(q.action) + '%'); w += ` AND action LIKE $${p.length}`; }
+  if (q.category) { p.push(q.category.split(',').filter(Boolean).map((c) => likeEsc(c) + '.%')); w += ` AND action LIKE ANY($${p.length}::text[])`; }
+  if (q.actor) { p.push(`%${likeEsc(q.actor.toLowerCase())}%`); w += ` AND lower(actor_name) LIKE $${p.length}`; }
+  if (q.actorExact) { p.push(q.actorExact); w += ` AND actor_name = $${p.length}`; }
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (q.from && day.test(q.from)) { p.push(q.from); w += ` AND at >= ($${p.length}::date::timestamp AT TIME ZONE 'Europe/Istanbul')`; }
+  if (q.to && day.test(q.to)) { p.push(q.to); w += ` AND at < (($${p.length}::date + 1)::timestamp AT TIME ZONE 'Europe/Istanbul')`; }
+  if (q.q) { p.push(`%${likeEsc(q.q.toLowerCase())}%`); w += ` AND (lower(details::text) LIKE $${p.length} OR lower(coalesce(entity_id,'')) LIKE $${p.length})`; }
+  return { where: w, params: p };
+}
+
 export async function auditFrom(db: Pool, u: AuthUser, action: string, entityType: string, entityId: string | undefined, details: unknown) {
   await audit(db, { orgId: u.orgId, actorId: u.id, actorName: `${u.displayName} (${u.username})`, action, entityType, entityId, details });
 }

@@ -13,7 +13,7 @@ export type Permission =
 const P: Record<Role, Permission[]> = {
   admin: ['read', 'catalog:write', 'url:write', 'check:run', 'match:write', 'match:approve', 'gram:write', 'gram:approve', 'source:manage', 'source:interval', 'user:manage', 'audit:read', 'alert:resolve'],
   editor: ['read', 'catalog:write', 'url:write', 'check:run', 'match:write', 'gram:write', 'alert:resolve'],
-  approver: ['read', 'check:run', 'match:approve', 'gram:approve', 'alert:resolve', 'audit:read'],
+  approver: ['read', 'check:run', 'match:approve', 'gram:approve', 'alert:resolve'],
   viewer: ['read'],
 };
 export const can = (role: Role, perm: Permission) => P[role]?.includes(perm) ?? false;

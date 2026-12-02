@@ -54,6 +54,7 @@ export class AuthController {
     const ok = await verifyPassword(b.password, u?.password_hash ?? DUMMY_HASH);
     if (!u || !ok || !u.active) {
       await this.db.query('INSERT INTO login_attempts(key,success) VALUES ($1,false),($2,false)', [ukey, ikey]);
+      if (u) await audit(this.db, { orgId: u.org_id, actorId: u.id, actorName: u.username, action: 'auth.login_failed', entityType: 'user', entityId: u.id, details: { reason: u.active ? 'wrong_password' : 'inactive' } }).catch(() => 0);
       throw httpErr(401, 'Kullanıcı adı veya şifre hatalı.', 'bad_credentials');
     }
     await this.db.query('DELETE FROM login_attempts WHERE key=$1', [ukey]);
@@ -68,6 +69,7 @@ export class AuthController {
   @Post('auth/logout')
   async logout(@CurrentUser() u: AuthUser, @Res({ passthrough: true }) res: any) {
     await this.db.query('DELETE FROM sessions WHERE token_hash=$1', [u.sessionHash]);
+    await auditFrom(this.db, u, 'auth.logout', 'user', u.id, {}).catch(() => 0);
     res.clearCookie(COOKIE, { path: '/' });
     return { ok: true };
   }

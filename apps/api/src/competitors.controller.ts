@@ -476,6 +476,7 @@ export class CompetitorsController {
     const attrs = b.packQty && b.packUnit ? { pack_qty: String(b.packQty), pack_unit: b.packUnit } : {};
     const r = await this.db.query(`INSERT INTO competitor_products(org_id,source_id,title,brand,url,attrs,discovered_by) SELECT $1,s.id,$3,$4,$5,$6,'import' FROM sources s WHERE s.id=$2 AND s.org_id=$1 RETURNING id`, [u.orgId, b.sourceId, b.title, b.brand ?? null, b.url ?? null, JSON.stringify(attrs)]);
     if (!r.rowCount) throw httpErr(404, 'Kaynak bulunamadı.', 'not_found');
+    await auditFrom(this.db, u, 'competitor_product.created', 'competitor_product', r.rows[0].id, { title: b.title, sourceId: b.sourceId });
     return { id: r.rows[0].id };
   }
 }
