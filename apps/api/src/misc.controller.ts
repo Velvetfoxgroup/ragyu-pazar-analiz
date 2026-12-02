@@ -50,6 +50,6 @@ export class MiscController {
     return (await this.db.query(
       `SELECT r.id, r.tracked_url_id, r.url, r.trigger, r.started_at, r.finished_at, r.status, r.http_status, r.error, s.name AS source_name, cp.title
          FROM scrape_runs r JOIN tracked_urls t ON t.id=r.tracked_url_id JOIN sources s ON s.id=t.source_id JOIN competitor_products cp ON cp.id=t.competitor_product_id
-        WHERE r.org_id=$1 AND ($2='all' OR r.status=$2) ORDER BY r.started_at DESC LIMIT 200`, [u.orgId, status])).rows;
+        WHERE r.org_id=$1 AND t.active AND ($2='all' OR r.status=$2) ORDER BY r.started_at DESC LIMIT 200`, [u.orgId, status])).rows;
   }
 }

@@ -5,6 +5,7 @@ export * from './db';
 export * from './ssrf';
 export * from './extract';
 export * from './scrape';
+export * from './passive';
 export * from './queue';
 export * from './reports';
 export * from './adapters/sites';

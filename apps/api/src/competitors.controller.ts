@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Patch, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import type { Pool } from 'pg';
-import { can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, unlearnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost } from '@ragyu/core';
+import { can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, unlearnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost, deactivateUrls, activateUrls, getAutoPassive, setAutoPassive } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom, QueueService } from './infra';
 
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'adet']);
@@ -25,7 +25,8 @@ export class CompetitorsController {
   async sources(@CurrentUser() u: AuthUser) {
     const r = await this.db.query(
       `SELECT s.*, (SELECT count(*)::int FROM tracked_urls t WHERE t.source_id=s.id AND t.active) AS active_urls,
-              (SELECT count(*)::int FROM tracked_urls t WHERE t.source_id=s.id AND NOT t.active) AS inactive_urls,
+              (SELECT count(*)::int FROM tracked_urls t WHERE t.source_id=s.id AND NOT t.active AND t.deactivated_reason IS NULL) AS inactive_urls,
+              (SELECT count(*)::int FROM tracked_urls t WHERE t.source_id=s.id AND NOT t.active AND t.deactivated_reason IN ('manual','auto_404')) AS passive_urls,
               (SELECT count(*)::int FROM tracked_urls t WHERE t.source_id=s.id AND t.active AND t.last_status='error') AS failing_urls,
               (SELECT count(*)::int FROM competitor_products c WHERE c.source_id=s.id) AS product_count
          FROM sources s WHERE s.org_id=$1 ORDER BY lower(s.name)`, [u.orgId]);
@@ -115,7 +116,7 @@ export class CompetitorsController {
       newId = await tx(this.db, async (c) => {
         const n = (await c.query(`INSERT INTO tracked_urls(org_id,source_id,competitor_product_id,url,origin,active,extraction,created_by) VALUES ($1,$2,$3,$4,$5,true,$6,$7) RETURNING id`,
           [u.orgId, t.source_id, t.competitor_product_id, nu, t.origin, JSON.stringify(b.extraction ?? t.extraction), u.id])).rows[0].id;
-        await c.query(`UPDATE tracked_urls SET active=false, deactivated_at=now(), replaced_by=$2 WHERE id=$1`, [id, n]);
+        await c.query(`UPDATE tracked_urls SET active=false, deactivated_at=now(), deactivated_reason='replaced', replaced_by=$2 WHERE id=$1`, [id, n]);
         await c.query(`UPDATE competitor_products SET url=$2 WHERE id=$1`, [t.competitor_product_id, nu]);
         return n;
       });
@@ -123,7 +124,7 @@ export class CompetitorsController {
       return { ok: true, trackedUrlId: newId };
     }
     if (b.active !== undefined && b.active !== t.active) {
-      await this.db.query(`UPDATE tracked_urls SET active=$2, deactivated_at=CASE WHEN $2 THEN NULL ELSE now() END, next_check_at=CASE WHEN $2 THEN now() ELSE next_check_at END WHERE id=$1`, [id, b.active]);
+      if (b.active) await activateUrls(this.db, u.orgId, [id]); else await deactivateUrls(this.db, u.orgId, [id], 'manual');
       await auditFrom(this.db, u, b.active ? 'url.activated' : 'url.deactivated', 'tracked_url', id, { url: t.url });
     }
     if (b.extraction) {
@@ -131,6 +132,50 @@ export class CompetitorsController {
       await auditFrom(this.db, u, 'url.extraction_changed', 'tracked_url', id, { extraction: b.extraction });
     }
     return { ok: true, trackedUrlId: id };
+  }
+
+  /** Toplu pasife alma / yeniden etkinleştirme. */
+  @Perm('url:write') @Post('urls/bulk-active')
+  async bulkActive(@CurrentUser() u: AuthUser, @Body() body: unknown) {
+    const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(2000), active: z.boolean() }), body);
+    const done = b.active ? await activateUrls(this.db, u.orgId, b.ids) : await deactivateUrls(this.db, u.orgId, b.ids, 'manual');
+    await auditFrom(this.db, u, b.active ? 'url.bulk_activated' : 'url.bulk_deactivated', 'tracked_url', undefined, { count: done.length, ids: done.slice(0, 100) });
+    return { changed: done.length };
+  }
+
+  /** Hata veren (aktif) adresler: toplu pasife alma için liste. 404/410 alanlar işaretlidir. */
+  @Get('failing-urls')
+  async failingUrls(@CurrentUser() u: AuthUser) {
+    const rows = (await this.db.query(
+      `SELECT t.id, t.url, t.last_error, t.last_attempt_at, t.last_success_at, t.consecutive_failures, t.not_found_count, t.not_found_since,
+              s.name AS source_name, cp.title,
+              (SELECT r.http_status FROM scrape_runs r WHERE r.tracked_url_id=t.id ORDER BY r.started_at DESC LIMIT 1) AS http_status,
+              (SELECT string_agg(DISTINCT p.name, ', ') FROM product_links l JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.competitor_product_id=t.competitor_product_id AND l.status<>'rejected') AS our_products
+         FROM tracked_urls t JOIN sources s ON s.id=t.source_id JOIN competitor_products cp ON cp.id=t.competitor_product_id
+        WHERE t.org_id=$1 AND t.active AND t.last_status='error' ORDER BY t.not_found_count DESC, t.consecutive_failures DESC, t.last_attempt_at DESC LIMIT 1000`, [u.orgId])).rows;
+    return { items: rows, auto: await getAutoPassive(this.db, u.orgId) };
+  }
+
+  /** Pasife alınmış adresler (elle veya otomatik); geri açılabilir. */
+  @Get('passive-urls')
+  async passiveUrls(@CurrentUser() u: AuthUser) {
+    return (await this.db.query(
+      `SELECT t.id, t.url, t.deactivated_at, t.deactivated_reason, t.last_error, t.last_success_at, t.not_found_count,
+              s.name AS source_name, cp.title,
+              (SELECT string_agg(DISTINCT p.name, ', ') FROM product_links l JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.competitor_product_id=t.competitor_product_id AND l.status<>'rejected') AS our_products
+         FROM tracked_urls t JOIN sources s ON s.id=t.source_id JOIN competitor_products cp ON cp.id=t.competitor_product_id
+        WHERE t.org_id=$1 AND NOT t.active AND t.deactivated_reason IN ('manual','auto_404') ORDER BY t.deactivated_at DESC NULLS LAST LIMIT 2000`, [u.orgId])).rows;
+  }
+
+  @Get('settings/auto-passive')
+  async getAuto(@CurrentUser() u: AuthUser) { return getAutoPassive(this.db, u.orgId); }
+
+  @Perm('source:manage') @Put('settings/auto-passive')
+  async putAuto(@CurrentUser() u: AuthUser, @Body() body: unknown) {
+    const b = parse(z.object({ enabled: z.boolean(), days: z.number().int().min(1).max(60) }), body);
+    await setAutoPassive(this.db, u.orgId, b);
+    await auditFrom(this.db, u, 'settings.auto_passive', 'settings', undefined, b);
+    return b;
   }
 
   @Perm('check:run') @Post('urls/:id/check-now')
@@ -264,8 +309,8 @@ export class CompetitorsController {
   @Perm('source:manage') @Post('sources/:id/activate-urls')
   async activateUrls(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     const r = await this.db.query(`WITH s AS (SELECT min_interval_ms FROM sources WHERE id=$1 AND org_id=$2),
-      t AS (SELECT t.id, row_number() OVER (ORDER BY t.created_at) rn FROM tracked_urls t WHERE t.source_id=$1 AND t.org_id=$2 AND NOT t.active)
-      UPDATE tracked_urls x SET active=true, deactivated_at=NULL, next_check_at=now() + (t.rn * (SELECT min_interval_ms FROM s) || ' milliseconds')::interval FROM t WHERE x.id=t.id RETURNING x.id`, [id, u.orgId]);
+      t AS (SELECT t.id, row_number() OVER (ORDER BY t.created_at) rn FROM tracked_urls t WHERE t.source_id=$1 AND t.org_id=$2 AND NOT t.active AND t.deactivated_reason IS NULL)
+      UPDATE tracked_urls x SET active=true, deactivated_at=NULL, deactivated_reason=NULL, next_check_at=now() + (t.rn * (SELECT min_interval_ms FROM s) || ' milliseconds')::interval FROM t WHERE x.id=t.id RETURNING x.id`, [id, u.orgId]);
     await auditFrom(this.db, u, 'source.urls_activated', 'source', id, { count: r.rowCount });
     return { activated: r.rowCount };
   }

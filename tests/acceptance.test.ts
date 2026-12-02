@@ -427,6 +427,50 @@ describe('Site hata davranışı', () => {
   });
 });
 
+describe('404 veren ürünleri pasife alma', () => {
+  const nf = async (u: string) => ({ status: 404, body: '', finalUrl: u, contentType: 'text/html' });
+  const pick = async (n: number) => (await getPool().query(`SELECT t.id FROM tracked_urls t WHERE t.active AND t.replaced_by IS NULL ORDER BY t.created_at LIMIT $1`, [n])).rows.map((r: any) => r.id as string);
+
+  it('tek 404 pasife almaz; ayarlanan gün boyunca art arda 404 alınca otomatik pasife alır, uyarıları kapatır ve taranmaz', async () => {
+    const db = getPool(); const [id] = await pick(1);
+    expect((await admin.get('/api/settings/auto-passive')).body).toEqual({ enabled: true, days: 3 });
+    await runCheck(db, id, { trigger: 'manual', fetcher: nf, skipRateWait: true });
+    await runCheck(db, id, { trigger: 'manual', fetcher: nf, skipRateWait: true });
+    let t = (await db.query('SELECT active, not_found_count FROM tracked_urls WHERE id=$1', [id])).rows[0];
+    expect(t.active).toBe(true); expect(t.not_found_count).toBe(2); // henüz 3 gün dolmadı
+    await db.query(`UPDATE tracked_urls SET not_found_since = now() - interval '4 days' WHERE id=$1`, [id]);
+    const r = await runCheck(db, id, { trigger: 'scheduled', fetcher: nf, skipRateWait: true });
+    expect(r.error).toMatch(/otomatik pasife alındı/);
+    t = (await db.query('SELECT active, deactivated_reason FROM tracked_urls WHERE id=$1', [id])).rows[0];
+    expect(t.active).toBe(false); expect(t.deactivated_reason).toBe('auto_404');
+    expect((await db.query(`SELECT count(*)::int n FROM alerts WHERE ref_id=$1 AND status='open'`, [id])).rows[0].n).toBe(0);
+    const wl = await worklist(db, (await db.query('SELECT org_id FROM tracked_urls WHERE id=$1', [id])).rows[0].org_id);
+    expect(wl.failedScrapes.some((f: any) => f.id === id)).toBe(false);
+    expect((await admin.get('/api/failing-urls')).body.items.some((f: any) => f.id === id)).toBe(false);
+    expect((await admin.get('/api/passive-urls')).body.some((f: any) => f.id === id && f.deactivated_reason === 'auto_404')).toBe(true);
+    const skipped = await runCheck(db, id, { trigger: 'scheduled', fetcher: nf, skipRateWait: true });
+    expect(skipped.error).toMatch(/pasif/);
+    expect((await db.query(`SELECT count(*)::int n FROM tracked_urls WHERE id=$1 AND not_found_count=3`, [id])).rows[0].n).toBe(1); // pasifken yeni deneme sayılmadı
+    // kaynaktaki "pasif URL'leri etkinleştir" otomatik pasife alınanı geri açmaz
+    const src = (await db.query('SELECT source_id FROM tracked_urls WHERE id=$1', [id])).rows[0].source_id;
+    await post(admin, `/api/sources/${src}/activate-urls`);
+    expect((await db.query('SELECT active FROM tracked_urls WHERE id=$1', [id])).rows[0].active).toBe(false);
+  });
+
+  it('toplu pasife alma ve geri açma; ayar kapatılırsa otomatik pasife alma olmaz', async () => {
+    const db = getPool(); const ids = await pick(2);
+    const off = await post(admin, '/api/urls/bulk-active', { ids, active: false }); expect(off.status).toBe(201); expect(off.body.changed).toBe(2);
+    const pv = (await admin.get('/api/passive-urls')).body.filter((f: any) => ids.includes(f.id)); expect(pv.length).toBe(2); expect(pv[0].deactivated_reason).toBe('manual');
+    const on = await post(admin, '/api/urls/bulk-active', { ids, active: true }); expect(on.body.changed).toBe(2);
+    expect((await db.query('SELECT count(*)::int n FROM tracked_urls WHERE id = ANY($1) AND active AND deactivated_reason IS NULL', [ids])).rows[0].n).toBe(2);
+    expect((await admin.put('/api/settings/auto-passive').set(H).send({ enabled: false, days: 5 })).body).toEqual({ enabled: false, days: 5 });
+    await db.query(`UPDATE tracked_urls SET not_found_count=5, not_found_since = now() - interval '10 days' WHERE id=$1`, [ids[0]]);
+    await runCheck(db, ids[0], { trigger: 'manual', fetcher: nf, skipRateWait: true });
+    expect((await db.query('SELECT active FROM tracked_urls WHERE id=$1', [ids[0]])).rows[0].active).toBe(true);
+    await admin.put('/api/settings/auto-passive').set(H).send({ enabled: true, days: 3 });
+  });
+});
+
 describe('Kaynak kontrol aralığı düzenleme', () => {
   it('yetkili kullanıcı aralığı değiştirir; geçersiz değer Türkçe hata verir; denetim ve sonraki kontrol zamanı güncellenir', async () => {
     const db = getPool(); const org = (await db.query(`SELECT id FROM organizations ORDER BY created_at LIMIT 1`)).rows[0].id;
