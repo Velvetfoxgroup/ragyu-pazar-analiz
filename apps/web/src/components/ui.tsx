@@ -34,6 +34,7 @@ export function Shell({ children, title, sub, actions }: { children: React.React
   const items: [string, string][] = [['/', 'nav.dashboard'], ['/gunluk', 'nav.worklist'], ['/urunler', 'nav.products'], ['/eslesmeler', 'nav.matches'], ['/raporlar', 'nav.reports'], ['/rakip-performansi', 'nav.performance'], ['/alarmlar', 'nav.alerts'], ['/mevsim-analizi', 'nav.season'],  ['/kaynaklar', 'nav.sources']];
   if (me.role !== 'viewer') items.splice(items.findIndex(([h]) => h === '/alarmlar') + 1, 0, ['/fiyat-onerisi', 'nav.pricing']);
   if (can(me, 'catalog:write')) items.push(['/ice-aktar', 'nav.import']);
+  items.push(['/mobil', 'nav.mobile']);
   items.push(['/yardim', 'nav.help']);
   const admin: [string, string][] = [];
   if (can(me, 'user:manage')) admin.push(['/kullanicilar', 'nav.users']);
