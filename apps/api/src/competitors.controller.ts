@@ -4,8 +4,9 @@ import { parse as parseCsv } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import type { Pool } from 'pg';
-import { annotationMaps, can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, unlearnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost, deactivateUrls, activateUrls, getAutoPassive, setAutoPassive } from '@ragyu/core';
+import { startOwnBulkCheck, annotationMaps, can, validateUrlSyntax, UrlBlockedError, findMismatches, learnSiteName, unlearnSiteName, similarity, parseQtyFromText, tx, listAdapters, adapterKeyForHost, deactivateUrls, activateUrls, getAutoPassive, setAutoPassive } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom, QueueService } from './infra';
+import { createRequest, overBulkLimit, DAILY_BULK_LIMIT, KIND_LABEL, type ApprovalKind } from './approvals';
 
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'adet']);
 /** URL tekilleştirme: www., sondaki eğik çizgi ve büyük/küçük harf farkı yok sayılır. */
@@ -38,10 +39,14 @@ export class CompetitorsController {
     }) };
   }
 
-  @Perm('source:manage') @Post('sources')
+  @Perm('source:request') @Post('sources')
   async createSource(@CurrentUser() u: AuthUser, @Body() body: unknown) {
     const b = parse(z.object({ name: z.string().min(2).max(80), domain: z.string().min(3).max(120), adapterKey: z.string().default('generic-html'), config: z.record(z.string(), z.any()).default({}), checkIntervalMinutes: z.number().int().min(5).max(10080).default(360), staleAfterHours: z.number().int().min(1).max(720).default(48), minIntervalMs: z.number().int().min(500).max(60000).default(2000) }), body);
-    if (b.checkIntervalMinutes !== 360 && !can(u.role, 'source:interval')) throw httpErr(403, 'Tarama (kontrol) aralığını yalnızca Sistem yöneticisi değiştirebilir.', 'forbidden');
+    if (!can(u.role, 'source:manage')) return createRequest(this.db, u, 'source_create', `Yeni kaynak: ${b.name} (${b.domain})`, b);
+    return this.applyCreateSource(u, b);
+  }
+
+  async applyCreateSource(u: AuthUser, b: any) {
     const domain = b.domain.toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
     const r = await this.db.query(`INSERT INTO sources(org_id,name,domain,adapter_key,config,check_interval_minutes,stale_after_hours,min_interval_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
       ON CONFLICT (org_id, lower(domain)) DO NOTHING RETURNING id`, [u.orgId, b.name, domain, b.adapterKey, JSON.stringify(b.config), b.checkIntervalMinutes, b.staleAfterHours, b.minIntervalMs]);
@@ -52,12 +57,20 @@ export class CompetitorsController {
 
   @Perm('read') @Patch('sources/:id')
   async updateSource(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    // Alan bazlı yetki: kontrol aralığı yalnızca 'source:interval' (Sistem yöneticisi); diğer alanlar 'source:manage'.
-    const rawInterval = body && typeof body === 'object' ? (body as any).checkIntervalMinutes : undefined;
-    if (rawInterval !== undefined && !can(u.role, 'source:interval')) throw httpErr(403, 'Tarama (kontrol) aralığını yalnızca Sistem yöneticisi değiştirebilir.', 'forbidden');
-    if (!can(u.role, 'source:manage')) throw httpErr(403, 'Bu işlem için yetkiniz yok.', 'forbidden');
+    // Sistem yöneticisi doğrudan uygular; editör değişikliği onaya gönderir (uygulama, yönetici onayında).
+    const direct = can(u.role, 'source:manage');
+    if (!direct && !can(u.role, 'source:request')) throw httpErr(403, 'Bu işlem için yetkiniz yok.', 'forbidden');
     const interval = z.number({ error: 'Kontrol aralığı sayı olmalıdır.' }).int('Kontrol aralığı tam sayı (dakika) olmalıdır.').min(5, 'Kontrol aralığı en az 5 dakika olabilir.').max(10080, 'Kontrol aralığı en fazla 10080 dakika (7 gün) olabilir.');
     const b = parse(z.object({ name: z.string().optional(), adapterKey: z.string().optional(), config: z.record(z.string(), z.any()).optional(), active: z.boolean().optional(), checkIntervalMinutes: interval.optional(), staleAfterHours: z.number().int().min(1).optional(), minIntervalMs: z.number().int().min(500).optional() }), body);
+    if (!direct) {
+      const src = (await this.db.query(`SELECT name FROM sources WHERE id=$1 AND org_id=$2`, [id, u.orgId])).rows[0];
+      if (!src) throw httpErr(404, 'Kaynak bulunamadı.', 'not_found');
+      return createRequest(this.db, u, 'source_update', `Kaynak ayarı değişikliği: ${src.name} (${Object.keys(b).join(', ')})`, { id, changes: b });
+    }
+    return this.applyUpdateSource(u, id, b);
+  }
+
+  async applyUpdateSource(u: AuthUser, id: string, b: any) {
     const old = (await this.db.query(`SELECT check_interval_minutes FROM sources WHERE id=$1 AND org_id=$2`, [id, u.orgId])).rows[0];
     if (!old) throw httpErr(404, 'Kaynak bulunamadı.', 'not_found');
     const r = await this.db.query(`UPDATE sources SET name=COALESCE($3,name), adapter_key=COALESCE($4,adapter_key), config=COALESCE($5::jsonb,config), active=COALESCE($6,active), check_interval_minutes=COALESCE($7,check_interval_minutes), stale_after_hours=COALESCE($8,stale_after_hours), min_interval_ms=COALESCE($9,min_interval_ms) WHERE id=$1 AND org_id=$2 RETURNING id`,
@@ -94,8 +107,8 @@ export class CompetitorsController {
       const title = b.title?.trim() || decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() ?? domain).replace(/[-_]+/g, ' ');
       const cp = (await c.query(`INSERT INTO competitor_products(org_id,source_id,title,url,attrs,discovered_by,title_auto) VALUES ($1,$2,$3,$4,$5,'manual',$6) RETURNING id`, [u.orgId, src.id, title, url.toString(), JSON.stringify(attrs), titleAuto])).rows[0];
       const mm = findMismatches({ title: v.product_name, aliases: v.site_names, brand: v.brand, attrs: v.p_attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title, packQty: q?.qty ?? null, packUnit: q?.unit ?? null });
-      // Elle girilen eşleşme de onay akışından geçer; onay yetkisi olan kullanıcı doğrudan onaylayabilir.
-      const approve = can(u.role, 'match:approve');
+      // Elle girilen eşleşme de onay akışından geçer; yalnızca kendi eklediğini onaylama yetkisi olan (yönetici) doğrudan onaylayabilir. Editörün eklediği onaya düşer.
+      const approve = can(u.role, 'match:self_approve');
       const link = (await c.query(`INSERT INTO product_links(org_id,variant_id,competitor_product_id,status,origin,mismatches,note,created_by,reviewed_by,reviewed_at) VALUES ($1,$2,$3,$4,'manual',$5,$6,$7,$8,$9) RETURNING id`,
         [u.orgId, variantId, cp.id, approve ? 'approved' : 'review', JSON.stringify(mm), b.note ?? null, u.id, approve ? u.id : null, approve ? new Date() : null])).rows[0];
       const t = (await c.query(`INSERT INTO tracked_urls(org_id,source_id,competitor_product_id,url,origin,created_by) VALUES ($1,$2,$3,$4,'manual',$5) RETURNING id`, [u.orgId, src.id, cp.id, url.toString(), u.id])).rows[0];
@@ -307,13 +320,66 @@ export class CompetitorsController {
   }
 
   /** Kaynağın pasif izlenen URL'lerini etkinleştirir; ilk kontroller kaynağın istek aralığıyla kademelendirilir (ani yük yok). */
-  @Perm('source:manage') @Post('sources/:id/activate-urls')
+  @Perm('bulk:run') @Post('sources/:id/activate-urls')
   async activateUrls(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    if (await overBulkLimit(this.db, u, 'bulk_activate')) {
+      const src = (await this.db.query('SELECT name FROM sources WHERE id=$1 AND org_id=$2', [id, u.orgId])).rows[0];
+      if (!src) throw httpErr(404, 'Kaynak bulunamadı.', 'not_found');
+      return { activated: 0, ...(await createRequest(this.db, u, 'bulk_activate', `Toplu tarama: ${src.name} (günlük ${DAILY_BULK_LIMIT} hak doldu)`, { id })), limitReached: true };
+    }
+    return this.applyActivate(u, id);
+  }
+
+  async applyActivate(u: AuthUser, id: string) {
     const r = await this.db.query(`WITH s AS (SELECT min_interval_ms FROM sources WHERE id=$1 AND org_id=$2),
       t AS (SELECT t.id, row_number() OVER (ORDER BY t.created_at) rn FROM tracked_urls t WHERE t.source_id=$1 AND t.org_id=$2 AND NOT t.active AND t.deactivated_reason IS NULL)
       UPDATE tracked_urls x SET active=true, deactivated_at=NULL, deactivated_reason=NULL, next_check_at=now() + (t.rn * (SELECT min_interval_ms FROM s) || ' milliseconds')::interval FROM t WHERE x.id=t.id RETURNING x.id`, [id, u.orgId]);
     await auditFrom(this.db, u, 'source.urls_activated', 'source', id, { count: r.rowCount });
     return { activated: r.rowCount };
+  }
+
+  // ------------------------------------------------------------ onay istekleri (editör -> sistem yöneticisi)
+  @Get('approvals')
+  async approvals(@CurrentUser() u: AuthUser, @Query('status') status?: string) {
+    const st = status ? status.split(',') : ['pending'];
+    const all = can(u.role, 'source:manage');
+    const r = await this.db.query(`SELECT id, kind, summary, payload, status, requested_name, decided_name, decided_at, decision_note, result, created_at FROM approval_requests
+      WHERE org_id=$1 AND status = ANY($2) AND ($3::boolean OR requested_by=$4) ORDER BY created_at DESC LIMIT 200`, [u.orgId, st, all, u.id]);
+    return { canDecide: all, dailyLimit: DAILY_BULK_LIMIT, rows: r.rows.map((x) => ({ ...x, kindLabel: KIND_LABEL[x.kind as ApprovalKind] ?? x.kind })) };
+  }
+
+  @Get('approvals/summary')
+  async approvalsSummary(@CurrentUser() u: AuthUser) {
+    const all = can(u.role, 'source:manage');
+    const r = await this.db.query(`SELECT count(*)::int AS n FROM approval_requests WHERE org_id=$1 AND status='pending' AND ($2::boolean OR requested_by=$3)`, [u.orgId, all, u.id]);
+    return { pending: r.rows[0].n };
+  }
+
+  @Perm('source:manage') @Post('approvals/:id/:decision')
+  async decideApproval(@CurrentUser() u: AuthUser, @Param('id') id: string, @Param('decision') decision: string, @Body() body: unknown) {
+    if (!['approve', 'reject'].includes(decision)) throw httpErr(404, 'Bulunamadı.', 'not_found');
+    const b = parse(z.object({ note: z.string().max(300).optional() }), body ?? {});
+    const claim = await this.db.query(`UPDATE approval_requests SET status=$3, decided_by=$4, decided_name=$5, decided_at=now(), decision_note=$6
+      WHERE id=$1 AND org_id=$2 AND status='pending' RETURNING *`, [id, u.orgId, decision === 'approve' ? 'approved' : 'rejected', u.id, `${u.displayName} (${u.username})`, b.note ?? null]);
+    const req = claim.rows[0];
+    if (!req) throw httpErr(404, 'Bekleyen istek bulunamadı (başkası karar vermiş olabilir).', 'not_found');
+    let result: any = null;
+    if (decision === 'approve') {
+      try {
+        const p = req.payload;
+        if (req.kind === 'source_create') result = await this.applyCreateSource(u, p);
+        else if (req.kind === 'source_update') result = await this.applyUpdateSource(u, p.id, p.changes);
+        else if (req.kind === 'bulk_activate') result = await this.applyActivate(u, p.id);
+        else if (req.kind === 'own_check_all') { const r = await startOwnBulkCheck(this.db, u.orgId, req.requested_by, { refreshImages: p.refreshImages === true }); result = { started: r.started, total: r.status.total }; await auditFrom(this.db, u, 'own_url.check_all', 'own_bulk_run', r.status.runId, { total: r.status.total, viaApproval: id }); }
+      } catch (e: any) {
+        await this.db.query(`UPDATE approval_requests SET status='failed', result=$2 WHERE id=$1`, [id, JSON.stringify({ error: e.message })]);
+        await auditFrom(this.db, u, 'approval.failed', 'approval_request', id, { kind: req.kind, error: e.message });
+        throw httpErr(400, `Onaylandı ancak uygulanamadı: ${e.message}`, 'apply_failed');
+      }
+      await this.db.query(`UPDATE approval_requests SET result=$2 WHERE id=$1`, [id, JSON.stringify(result ?? {})]);
+    }
+    await auditFrom(this.db, u, `approval.${decision}d`, 'approval_request', id, { kind: req.kind, summary: req.summary, requestedBy: req.requested_name, note: b.note });
+    return { ok: true, result };
   }
 
   /** Genel adaptörle kalmış kaynaklara, alan adı bilinen site adaptörünü atar (yalnız adaptör anahtarı değişir; URL'ler pasif kalır). */
@@ -389,6 +455,7 @@ export class CompetitorsController {
     if (!l) throw httpErr(404, 'Eşleşme bulunamadı.', 'not_found');
     // Onay ve geçersiz kılma yalnızca onay yetkisi olanlarda; düzenleyici reddedebilir veya incelemeye alabilir.
     if ((b.status === 'approved' || b.status === 'invalidated') && !can(u.role, 'match:approve')) throw httpErr(403, 'Eşleşmeyi onaylama/geçersiz kılma yetkiniz yok.', 'forbidden');
+    if (b.status === 'approved' && l.created_by === u.id && !can(u.role, 'match:self_approve')) throw httpErr(403, 'Kendi eklediğiniz eşleşmeyi siz onaylayamazsınız; sistem yöneticisi onaylar.', 'self_approval');
     if (b.status === 'approved' && (l.mismatches as any[]).length && !b.note?.trim()) throw httpErr(400, 'Uyuşmazlık görünen eşleşmeyi onaylamak için gerekçe yazın.', 'note_required');
     await this.db.query(`UPDATE product_links SET status=$2, note=COALESCE($3,note), reviewed_by=$4, reviewed_at=now(), updated_at=now() WHERE id=$1`, [id, b.status, b.note ?? null, u.id]);
     await auditFrom(this.db, u, `link.${b.status}`, 'link', id, { from: l.status, note: b.note, mismatches: l.mismatches });
@@ -412,8 +479,8 @@ export class CompetitorsController {
     const b = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(500) }), body);
     const { rows } = await this.db.query(
       `UPDATE product_links l SET status='approved', reviewed_by=$3, reviewed_at=now(), updated_at=now(), note=COALESCE(l.note,'Toplu onay')
-        FROM (SELECT id, status AS prev FROM product_links WHERE id = ANY($1) AND org_id=$2 AND status IN ('review','suggested') AND jsonb_array_length(COALESCE(mismatches,'[]'::jsonb))=0 FOR UPDATE) p
-       WHERE l.id=p.id RETURNING l.id, l.competitor_product_id, p.prev`, [b.ids, u.orgId, u.id]);
+        FROM (SELECT id, status AS prev FROM product_links WHERE id = ANY($1) AND org_id=$2 AND status IN ('review','suggested') AND jsonb_array_length(COALESCE(mismatches,'[]'::jsonb))=0 AND (created_by IS DISTINCT FROM $3 OR $4::boolean) FOR UPDATE) p
+       WHERE l.id=p.id RETURNING l.id, l.competitor_product_id, p.prev`, [b.ids, u.orgId, u.id, can(u.role, 'match:self_approve')]);
     let learned = 0;
     for (const r of rows) {
       await auditFrom(this.db, u, 'link.approved', 'link', r.id, { from: r.prev, bulk: true });
@@ -440,7 +507,7 @@ export class CompetitorsController {
     const cp = (await this.db.query('SELECT * FROM competitor_products WHERE id=$1', [l.competitor_product_id])).rows[0];
     const mm = findMismatches({ title: v.name, aliases: v.site_names, brand: v.brand, attrs: v.attrs, packQty: v.pack_qty, packUnit: v.pack_unit }, { title: cp.title, brand: cp.brand, attrs: cp.attrs, packQty: cp.attrs?.pack_qty, packUnit: cp.attrs?.pack_unit });
     const oldProductId = (await this.db.query('SELECT product_id FROM product_variants WHERE id=$1', [l.variant_id])).rows[0]?.product_id;
-    const keep = l.status === 'approved' && can(u.role, 'match:approve') && (!mm.length || !!b.note?.trim());
+    const keep = l.status === 'approved' && can(u.role, 'match:self_approve') && (!mm.length || !!b.note?.trim());
     const status = keep ? 'approved' : 'review';
     try {
       await this.db.query(`UPDATE product_links SET variant_id=$2, status=$3, mismatches=$4, note=COALESCE($5,note), reviewed_by=$6, reviewed_at=${keep ? 'now()' : 'NULL'}, updated_at=now() WHERE id=$1`, [id, b.variantId, status, JSON.stringify(mm), b.note?.trim() || null, keep ? u.id : null]);

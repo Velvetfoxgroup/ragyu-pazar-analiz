@@ -193,7 +193,7 @@ Yönetici → **Çalışan hesapları → Çalışan hesabı aç**: kullanıcı 
 | Rol | Ne yapabilir |
 |---|---|
 | Sistem yöneticisi | Hesaplar, kaynaklar, ayarlar, tüm veriler, denetim |
-| E-ticaret editörü | Ürünler, rakip URL'leri, eşleşme önerisi/reddi, raporlar |
+| E-ticaret editörü | Ürünler, rakip URL'leri, raporlar; başkasının eşleşmesini onaylar; yeni kaynak ve kaynak ayarı yönetici onayına gider; toplu tarama günde 3 kez |
 | Onay yetkilisi | Eşleşme ve gramaj onayları, "şimdi kontrol et" |
 | Salt okunur yönetici | Panel ve raporları görür, değiştiremez |
 

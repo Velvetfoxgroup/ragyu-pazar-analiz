@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Pool } from 'pg';
 import { validateUrlSyntax, UrlBlockedError, runOwnCheck, acceptPendingOwnPrice, importOwnUrls, applyOwnPrice, ownDomains, startOwnBulkCheck, ownBulkStatus } from '@ragyu/core';
 import { DB, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom } from './infra';
+import { createRequest, overBulkLimit, DAILY_BULK_LIMIT } from './approvals';
 
 function checkUrl(raw: string): URL {
   try { return validateUrlSyntax(raw); } catch (e) { if (e instanceof UrlBlockedError) throw httpErr(400, e.message, 'url_blocked'); throw e; }
@@ -65,9 +66,10 @@ export class OwnPricesController {
     return { ok: true };
   }
 
-  /** Tüm aktif Ragyu sayfalarını şimdi okumaya sıraya koyar (yalnızca yönetici). Okumayı işçi sırayla ve araya bekleme koyarak yapar. */
-  @Perm('source:manage') @Post('own-urls/check-all')
+  /** Tüm aktif Ragyu sayfalarını şimdi okumaya sıraya koyar (yönetici sınırsız; diğerleri günde 3 kez, fazlası onaya gider). Okumayı işçi sırayla ve araya bekleme koyarak yapar. */
+  @Perm('bulk:run') @Post('own-urls/check-all')
   async checkAll(@CurrentUser() u: AuthUser, @Body() body: any) {
+    if (await overBulkLimit(this.db, u, 'own_check_all')) return { ...(await createRequest(this.db, u, 'own_check_all', `Ragyu sayfalarını toplu okuma (günlük ${DAILY_BULK_LIMIT} hak doldu)`, { refreshImages: body?.refreshImages === true })), started: false, limitReached: true };
     let r; const refreshImages = body?.refreshImages === true;
     try { r = await startOwnBulkCheck(this.db, u.orgId, u.id, { refreshImages }); } catch (e: any) { throw httpErr(400, e.message, 'nothing_to_check'); }
     if (r.started) await auditFrom(this.db, u, 'own_url.check_all', 'own_bulk_run', r.status.runId, { total: r.status.total, refreshImages });

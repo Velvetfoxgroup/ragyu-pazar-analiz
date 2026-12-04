@@ -87,7 +87,7 @@ describe('URL güvenliği (SSRF)', () => {
 describe('yetki matrisi ve şifre', () => {
   it('roller', () => {
     expect(can('viewer', 'read')).toBe(true); for (const p of ['catalog:write', 'url:write', 'user:manage', 'match:approve'] as const) expect(can('viewer', p)).toBe(false);
-    expect(can('editor', 'url:write')).toBe(true); expect(can('editor', 'match:approve')).toBe(false); expect(can('editor', 'user:manage')).toBe(false);
+    expect(can('editor', 'url:write')).toBe(true); expect(can('editor', 'match:approve')).toBe(true); expect(can('editor', 'match:self_approve')).toBe(false); expect(can('editor', 'source:manage')).toBe(false); expect(can('editor', 'source:request')).toBe(true); expect(can('editor', 'bulk:run')).toBe(true); expect(can('editor', 'user:manage')).toBe(false); expect(can('editor', 'audit:read')).toBe(false); expect(can('viewer', 'bulk:run')).toBe(false); expect(can('admin', 'match:self_approve')).toBe(true);
     expect(can('approver', 'match:approve')).toBe(true); expect(can('approver', 'catalog:write')).toBe(false); expect(can('admin', 'user:manage')).toBe(true);
   });
   it('şifre özeti düz metin değil ve doğrulanır', async () => {

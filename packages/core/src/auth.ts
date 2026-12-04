@@ -8,12 +8,14 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 export type Permission =
   | 'read' | 'catalog:write' | 'url:write' | 'check:run' | 'match:write' | 'match:approve'
-  | 'gram:write' | 'gram:approve' | 'source:manage' | 'source:interval' | 'user:manage' | 'audit:read' | 'alert:resolve';
+  | 'gram:write' | 'gram:approve' | 'source:manage' | 'source:interval' | 'user:manage' | 'audit:read' | 'alert:resolve'
+  | 'match:self_approve' | 'source:request' | 'bulk:run';
 
 const P: Record<Role, Permission[]> = {
-  admin: ['read', 'catalog:write', 'url:write', 'check:run', 'match:write', 'match:approve', 'gram:write', 'gram:approve', 'source:manage', 'source:interval', 'user:manage', 'audit:read', 'alert:resolve'],
-  editor: ['read', 'catalog:write', 'url:write', 'check:run', 'match:write', 'gram:write', 'alert:resolve'],
-  approver: ['read', 'check:run', 'match:approve', 'gram:approve', 'alert:resolve'],
+  admin: ['read', 'catalog:write', 'url:write', 'check:run', 'match:write', 'match:approve', 'gram:write', 'gram:approve', 'source:manage', 'source:interval', 'user:manage', 'audit:read', 'alert:resolve', 'match:self_approve', 'source:request', 'bulk:run'],
+  // Editör: eşleşmeleri onaylar (kendi eklediğini değil), fiyatları kabul eder; yeni kaynak/ayar ve günlük sınırı aşan toplu tarama sistem yöneticisi onayına gider.
+  editor: ['read', 'catalog:write', 'url:write', 'check:run', 'match:write', 'match:approve', 'gram:write', 'alert:resolve', 'source:request', 'bulk:run'],
+  approver: ['read', 'check:run', 'match:approve', 'match:self_approve', 'gram:approve', 'alert:resolve'],
   viewer: ['read'],
 };
 export const can = (role: Role, perm: Permission) => P[role]?.includes(perm) ?? false;
