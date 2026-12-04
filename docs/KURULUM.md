@@ -39,7 +39,7 @@ Yönetici → **Çalışan hesapları → Çalışan hesabı aç**: kullanıcı 
 | Rol | Yetki |
 |---|---|
 | Sistem yöneticisi | Hesaplar, kaynaklar, sistem ayarları, tüm veriler, denetim |
-| E-ticaret editörü | Ürünler, rakip URL'leri, eşleşme önerisi/reddi, gramaj düzeltmesi önerisi, raporlar |
+| E-ticaret editörü | Ürünler, rakip URL'leri, raporlar; başkasının eşleşmesini ve Ragyu fiyatını onaylar; kendi eklediği eşleşme ve gramaj düzeltmesi yönetici onayında; yeni kaynak/kaynak ayarı yönetici onayına gider; toplu tarama/okuma günde 3 kez, fazlası onaya düşer |
 | Onay yetkilisi | Eşleşme ve gramaj düzeltmesi onayları, denetim kaydı okuma, "şimdi kontrol et" |
 | Salt okunur yönetici | Panel ve raporlar; veri değiştiremez |
 

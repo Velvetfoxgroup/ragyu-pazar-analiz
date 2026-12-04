@@ -16,7 +16,7 @@ function Panel({ onDone }: { onDone?: () => void }) {
   useEffect(() => { if (run?.status !== 'running') return; const t = setInterval(() => void load(), 3000); return () => clearInterval(t); }, [run?.status, load]);
   const start = async () => {
     setBusy(true); setErr(null); setNote(null);
-    try { const r: any = await api('/own-urls/check-all', { method: 'POST', body: { refreshImages: refresh } }); if (!r.started) setNote('Zaten çalışan bir toplu okuma var; onun ilerlemesi gösteriliyor.'); setRun(r.status); prev.current = r.status.status; }
+    try { const r: any = await api('/own-urls/check-all', { method: 'POST', body: { refreshImages: refresh } }); if (r.pendingApproval) { setNote(`Bugünkü toplu okuma hakkınız (3) doldu. ${r.message}`); return; } if (!r.started) setNote('Zaten çalışan bir toplu okuma var; onun ilerlemesi gösteriliyor.'); setRun(r.status); prev.current = r.status.status; }
     catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   };
   const running = run?.status === 'running';

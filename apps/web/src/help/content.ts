@@ -94,7 +94,7 @@ export const HELP: HelpSection[] = [
     ],
     reading: [
       'Sistem yöneticisi: hesapları, kaynakları, tüm veriyi ve işlem kaydını yönetir.',
-      'E-ticaret editörü: ürünleri, rakip bağlantılarını, eşleşme önerilerini, gramaj düzeltmesi önerilerini ve raporları kullanır; maliyet ve fiyat önerisi ekranlarını görür.',
+      'E-ticaret editörü: ürünleri, rakip bağlantılarını ve raporları kullanır; başkasının eklediği eşleşmeleri ve Ragyu sitesinden okunan fiyatları onaylar. Kendi eklediği eşleşmeyi ve gramaj düzeltmesini sistem yöneticisi onaylar. Yeni kaynak ekleme ve kaynak ayarı değişikliği “Onay istekleri” sayfasından yönetici onayına gider. Toplu taramayı ve Ragyu sayfalarını toplu okumayı günde 3 kez başlatabilir; fazlası yönetici onayına düşer.',
       'Onay yetkilisi: eşleşmeleri ve gramaj düzeltmelerini onaylar, “şimdi kontrol et” komutunu verir.',
       'Salt okunur yönetici: gösterge panelini ve raporları görür, hiçbir şeyi değiştiremez. Maliyet ve “Fiyat önerisi ve marj” sayfası bu rolden gizlidir.',
     ],
@@ -341,7 +341,7 @@ export const HELP: HelpSection[] = [
       { q: 'Toplu onay güvenli mi?', a: 'Toplu onay isteğe bağlıdır ve yalnızca uyuşmazlık uyarısı olmayan satırları seçer. Yine de listeye göz atıp emin olduktan sonra onaylayın.' },
       { q: 'Yanlış onayladım, geri alabilir miyim?', a: 'Evet. Ürün sayfasında ilgili rakip teklifinde “Eşleşmeyi değiştir” veya “Reddet” ile düzeltebilirsiniz; işlem İşlem kaydı’na yazılır.' },
       { q: 'Onayladım ama hâlâ kıyasa girmiyor.', a: 'Kıyas için ayrıca geçerli fiyat, bilinen gramaj, güncel veri ve stok gerekir. Ürün sayfasındaki teklif tablosunda nedeni yazar.' },
-      { q: 'Onay yetkim yok.', a: 'Editör rolü eşleşme önerir veya reddeder; onay için onay yetkilisi veya yönetici gerekir.' },
+      { q: 'Onay yetkim yok.', a: 'Editör, kendi eklemediği eşleşmeleri onaylayabilir. Kendi eklediği eşleşmeyi onay yetkilisi veya sistem yöneticisi onaylar.' },
     ],
     images: [
       { file: 'eslesmeler-onay.png', alt: 'Onay bekleyen eşleşmeler', caption: 'Onay bekleyen eşleşmeler.', marks: ['Sekmeler', 'Toplu seçim düğmeleri ve benzerlik eşiği', 'Onayla / Reddet / Düzelt düğmeleri', 'Uyuşmazlık sütunu'] },

@@ -135,7 +135,7 @@ describe('A-D) Katalog, manuel URL, gramaj kıyası', () => {
     const ch = (await editor.get('/api/reports/cheapest')).body; expect(ch.rows.find((r: any) => r.variantId === variantId).top).toHaveLength(0);
   });
 
-  it('editör onaylayamaz; onay yetkilisi onaylar; 500 g Ragyu ↔ 400 g rakip doğru TL/kg kıyası verir', async () => {
+  it('editör kendi eklediği eşleşmeyi onaylayamaz; onay yetkilisi onaylar; 500 g Ragyu ↔ 400 g rakip doğru TL/kg kıyası verir', async () => {
     expect((await post(editor, `/api/links/${linkId}/status`, { status: 'approved' })).status).toBe(403);
     const ap = await post(approver, `/api/links/${linkId}/status`, { status: 'approved', note: 'Gramaj farkı bilinçli: TL/kg ile kıyaslanıyor' });
     expect(ap.status).toBe(201);
@@ -301,7 +301,7 @@ describe('Toplu rakip URL içe aktarma (PriceRest CSV)', () => {
     expect((await editor.post('/api/sources/assign-adapters').set(H)).status).toBe(403);
     expect((await post(admin, '/api/sources/assign-adapters')).body.changed).toEqual([{ domain: 'etineniyisi.com', adapter: 'etineniyisi' }]);
     expect((await viewer.post('/api/catalog/import-urls').set(H).attach('file', Buffer.from(csv), 'u.csv')).status).toBe(403);
-    expect((await editor.post('/api/sources/' + (await db.query(`SELECT id FROM sources WHERE domain='etineniyisi.com'`)).rows[0].id + '/activate-urls').set(H)).status).toBe(403);
+    expect((await viewer.post('/api/sources/' + (await db.query(`SELECT id FROM sources WHERE domain='etineniyisi.com'`)).rows[0].id + '/activate-urls').set(H)).status).toBe(403);
     const sid = (await db.query(`SELECT id FROM sources WHERE domain='macrocenter.com.tr'`)).rows[0].id;
     expect((await post(admin, `/api/sources/${sid}/activate-urls`)).body.activated).toBe(2);
     const t = (await db.query(`SELECT count(*) n FROM tracked_urls WHERE source_id=$1 AND active AND next_check_at > now()`, [sid])).rows[0].n; expect(t).toBe('2'); // kademelendirilmiş
@@ -494,11 +494,12 @@ describe('Kaynak kontrol aralığı düzenleme', () => {
     const cp = (await db.query(`INSERT INTO competitor_products(org_id,source_id,title,url) VALUES ($1,$2,'x','https://aralik-test.example/a') RETURNING id`, [org, sid])).rows[0].id;
     const tid = (await db.query(`INSERT INTO tracked_urls(org_id,source_id,competitor_product_id,url,origin,active,last_success_at,next_check_at) VALUES ($1,$2,$3,'https://aralik-test.example/a','manual',true, now() - interval '10 minutes', now() + interval '350 minutes') RETURNING id`, [org, sid, cp])).rows[0].id;
     const viewer2 = (await login('izleyici1', 'Yeni-Parola-izleyici19')).a;
-    for (const [ad, who] of [[editor, 'editor'], [approver, 'approver'], [viewer2, 'viewer']] as const) {
-      const r = await patch(ad, `/api/sources/${sid}`, { checkIntervalMinutes: 60 });
-      expect(r.status, who).toBe(403); expect(r.body.message, who).toMatch(/yalnızca Sistem yöneticisi/);
+    for (const [ad, who] of [[approver, 'approver'], [viewer2, 'viewer']] as const) {
+      expect((await patch(ad, `/api/sources/${sid}`, { checkIntervalMinutes: 60 })).status, who).toBe(403);
+      expect((await patch(ad, `/api/sources/${sid}`, { name: 'Yetkisiz' })).status, who).toBe(403);
     }
-    for (const ad of [editor, approver, viewer2]) expect((await patch(ad, `/api/sources/${sid}`, { name: 'Yetkisiz' })).status).toBe(403);
+    // editör doğrudan değiştiremez: değişiklik sistem yöneticisi onayına gider, kaynak değişmez
+    const er = await patch(editor, `/api/sources/${sid}`, { checkIntervalMinutes: 60 }); expect(er.body.pendingApproval).toBe(true);
     expect((await db.query(`SELECT check_interval_minutes FROM sources WHERE id=$1`, [sid])).rows[0].check_interval_minutes).toBe(360);
     for (const [ad, who] of [[editor, 'editor'], [approver, 'approver'], [viewer, 'viewer']] as const) expect(can(({ editor: 'editor', approver: 'approver', viewer: 'viewer' } as const)[who], 'source:interval'), who).toBe(false);
     expect(can('admin', 'source:interval')).toBe(true);
@@ -747,8 +748,8 @@ describe('Ürün düzenleme paneli (kalem simgesi)', () => {
     const u = await post(editor, `/api/variants/${A.vid}/urls`, { url: `${base}/toplu-1` });
     await post(editor, `/api/urls/${u.body.trackedUrlId}/check-now`);
     const db = getPool(); const names = async (pid: string) => (await db.query('SELECT site_names, auto_site_names FROM products WHERE id=$1', [pid])).rows[0];
-    // editör toplu onay yapamaz
-    expect((await post(editor, '/api/links/bulk-approve', { ids: [u.body.linkId] })).status).toBe(403);
+    // editör kendi eklediği eşleşmeyi toplu onayla onaylayamaz
+    { const ba = await post(editor, '/api/links/bulk-approve', { ids: [u.body.linkId] }); expect(ba.status).toBe(201); expect(ba.body.approved).toBe(0); }   // editör kendi eklediğini toplu onaylayamaz (atlanır)
     // uyuşmazlık uyarılı kayıt toplu onayda atlanır
     await db.query(`UPDATE product_links SET mismatches='[{"field":"Tür","ours":"a","theirs":"b","severity":"high"}]' WHERE id=$1`, [u.body.linkId]);
     const sk = await post(approver, '/api/links/bulk-approve', { ids: [u.body.linkId] });
@@ -835,7 +836,7 @@ describe('Ragyu fiyatı kendi sitesinden (ragyu.com.tr URL’leri)', () => {
     expect(row.ownPriceWarning).toMatch(/okunamadı/);
     const jump = await runOwnCheck(db, ownId, { fetcher: fx(ragyuPage('9000,00', 'Kuzu Küşleme')) });
     expect(jump.status).toBe('review'); expect(Number((await get()).variant.price)).toBe(3000);
-    expect((await post(editor, `/api/own-urls/${ownId}/accept`)).status).toBe(403);
+    expect((await post((await login('izleyici1', 'Yeni-Parola-izleyici19')).a, `/api/own-urls/${ownId}/accept`)).status).toBe(403);
     expect((await post(approver, `/api/own-urls/${ownId}/accept`)).status).toBeLessThan(300);
     expect((await get()).ownUrls.find((o: any) => o.id === ownId).last_price).toBe('9000.0000');
     expect(Number((await get()).variant.price)).toBe(3000);   // diğer adres hâlâ daha düşük
@@ -853,7 +854,7 @@ describe('Ragyu fiyatı kendi sitesinden (ragyu.com.tr URL’leri)', () => {
   it('toplu "şimdi oku": yalnızca yönetici; çift basılınca ikinci iş çıkmaz; ilerleme ve sonuç özeti', async () => {
     const { claimDueOwn, runOwnCheck } = await import('@ragyu/core'); const db = getPool();
     await db.query(`UPDATE own_urls SET next_check_at=now() + interval '2 hours'`);   // sıra boş: hiçbiri zamanı gelmiş değil
-    expect((await post(editor, '/api/own-urls/check-all')).status).toBe(403);
+    expect((await post((await login('izleyici1', 'Yeni-Parola-izleyici19')).a, '/api/own-urls/check-all')).status).toBe(403);
     const a = await post(admin, '/api/own-urls/check-all');
     expect(a.status, JSON.stringify(a.body)).toBeLessThan(300); expect(a.body.started).toBe(true);
     expect(a.body.status).toMatchObject({ status: 'running', total: 1, done: 0, pending: 1 });
@@ -867,6 +868,40 @@ describe('Ragyu fiyatı kendi sitesinden (ragyu.com.tr URL’leri)', () => {
     expect(done).toMatchObject({ status: 'done', total: 1, done: 1, ok: 0, error: 1, pending: 0 }); expect(done.problems).toHaveLength(1);
     const c = await post(admin, '/api/own-urls/check-all');                           // bitince yeni toplu okuma başlatılabilir
     expect(c.body.started).toBe(true); expect(c.body.status.runId).not.toBe(a.body.status.runId);
+  });
+
+  it('editör: yeni kaynak ve ayar değişikliği yönetici onayına gider; günlük 3 toplu okuma sınırından sonra istek onaya düşer; başka birinin eşleşmesini onaylayabilir', async () => {
+    const db = getPool();
+    const c = await post(editor, '/api/sources', { name: 'Onaylı Kaynak', domain: 'onayli-kaynak.test' });
+    expect(c.status, JSON.stringify(c.body)).toBeLessThan(300); expect(c.body.pendingApproval).toBe(true);
+    expect((await db.query(`SELECT 1 FROM sources WHERE domain='onayli-kaynak.test'`)).rowCount).toBe(0);
+    expect((await post(editor, `/api/approvals/${c.body.requestId}/approve`)).status).toBe(403);          // editör kendi isteğini onaylayamaz
+    expect((await (await login('izleyici1', 'Yeni-Parola-izleyici19')).a.get('/api/approvals')).body.rows).toHaveLength(0);
+    expect((await editor.get('/api/approvals')).body.rows.some((r: any) => r.id === c.body.requestId)).toBe(true);
+    const ok = await post(admin, `/api/approvals/${c.body.requestId}/approve`); expect(ok.status, JSON.stringify(ok.body)).toBeLessThan(300);
+    const sid = (await db.query(`SELECT id FROM sources WHERE domain='onayli-kaynak.test'`)).rows[0].id;
+    expect((await post(admin, `/api/approvals/${c.body.requestId}/approve`)).status).toBe(404);          // ikinci karar yok
+    const u = await patch(editor, `/api/sources/${sid}`, { name: 'Yeni Ad', checkIntervalMinutes: 120 }); expect(u.body.pendingApproval).toBe(true);
+    expect((await db.query('SELECT name FROM sources WHERE id=$1', [sid])).rows[0].name).toBe('Onaylı Kaynak');
+    const rej = await post(admin, `/api/approvals/${u.body.requestId}/reject`, { note: 'gerek yok' }); expect(rej.status).toBe(201);
+    expect((await db.query('SELECT name FROM sources WHERE id=$1', [sid])).rows[0].name).toBe('Onaylı Kaynak');
+    const u2 = await patch(editor, `/api/sources/${sid}`, { name: 'Yeni Ad', checkIntervalMinutes: 120 });
+    await post(admin, `/api/approvals/${u2.body.requestId}/approve`);
+    expect((await db.query('SELECT name, check_interval_minutes AS m FROM sources WHERE id=$1', [sid])).rows[0]).toEqual({ name: 'Yeni Ad', m: 120 });
+    // günlük sınır: bugün 3 başlatma yapılmış sayılır → 4.sü onaya düşer
+    const eid = (await db.query(`SELECT id FROM users WHERE username='editor1'`)).rows[0].id;
+    await db.query(`DELETE FROM own_bulk_runs`); await db.query(`UPDATE own_urls SET next_check_at=now() + interval '2 hours'`);
+    for (let i = 0; i < 3; i++) await db.query(`INSERT INTO audit_log(org_id,actor_id,actor_name,action) SELECT org_id,$1,'editor1','own_url.check_all' FROM users WHERE id=$1`, [eid]);
+    const lim = await post(editor, '/api/own-urls/check-all'); expect(lim.body).toMatchObject({ pendingApproval: true, limitReached: true, started: false });
+    expect((await db.query('SELECT count(*)::int AS n FROM own_bulk_runs')).rows[0].n).toBe(0);
+    const run = await post(admin, `/api/approvals/${lim.body.requestId}/approve`); expect(run.body.result.started).toBe(true);
+    expect((await db.query('SELECT count(*)::int AS n FROM own_bulk_runs')).rows[0].n).toBe(1);
+    // başkasının (yönetici) eklediği eşleşmeyi editör onaylayabilir
+    const cp = (await db.query(`SELECT c.id FROM competitor_products c WHERE NOT EXISTS (SELECT 1 FROM product_links l WHERE l.competitor_product_id=c.id AND l.variant_id=$1) LIMIT 1`, [variantId])).rows[0];
+    if (cp) {
+      const l = await post(admin, '/api/links', { variantId, competitorProductId: cp.id }); expect(l.status).toBe(201);
+      expect((await post(editor, `/api/links/${l.body.id}/status`, { status: 'approved', note: 'kontrol edildi' })).status).toBe(201);
+    }
   });
 });
 

@@ -51,7 +51,7 @@ scrypt şifre özeti · parola politikası · giriş hız sınırı (kullanıcı
 
 ## 7. Varsayımlar
 1. Excel'deki "Fiyat" değerleri paket fiyatı kabul edildi; Excel'de gramaj yok → **demoda** ilk 30 ürün 500 g (fiyat/2), kalanı 1 kg. Gerçek gramajlar içe aktarma ile girilmelidir.
-2. Editörün elle eklediği URL eşleşmesi "inceleme bekliyor" olur; onay yetkilisi/yönetici eklerse doğrudan onaylı olur.
+2. Editörün elle eklediği URL eşleşmesi "inceleme bekliyor" olur; onay yetkilisi/yönetici eklerse doğrudan onaylı olur. Editör kendi eklediğini onaylayamaz; başka biri (editör dahil) onaylayabilir.
 3. Uyuşmazlık görünen eşleşmeyi onaylamak gerekçe ister.
 4. Tek şirket (Ragyu); `org_id` ileriye dönük.
 5. Zamanlama: kaynak başına varsayılan 360 dk; güncellik eşiği 48 saat; kaynağa istekler arası ≥2 sn.
