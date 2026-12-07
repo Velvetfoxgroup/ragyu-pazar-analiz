@@ -20,3 +20,4 @@ export * from './price-alerts';
 export * from './pricing';
 export * from './season';
 export * from './campaigns';
+export * from './discount-calendar';

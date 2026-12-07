@@ -566,6 +566,29 @@ export const HELP: HelpSection[] = [
     keywords: ['kampanya', 'indirim', 'afiş', 'banner', 'rakip kampanyası', 'ana sayfa', '3 al 2 öde', 'ücretsiz teslimat', 'yeni kampanya', 'pazarlama', 'duyuru'],
   },
   {
+    id: 'indirim-takvimi', group: 'daily', href: '/indirim-takvimi', access: 'marketing:read', title: 'İndirim takvimi ve kampanya fırsatı',
+    summary: 'Rakiplerin ne zaman indirim yaptığını ve indirim yapılan ürünlerde sizin fiyatınızın durumunu gösterir.',
+    purpose: 'Pazarlama için iki soruya yanıt verir: “Rakip hangi gün, hangi üründe indirim yapıyor?” ve “Rakip indirime girdiğinde benim fiyatım nerede kalıyor, karşı kampanya ne olmalı?”. Her ikisi de taramalarda zaten izlenen fiyat verisinden hesaplanır; rakip sitelere ek istek gitmez.',
+    steps: [
+      'Sol menüden “İndirim takvimi ve fırsatlar”ı açın. İlk sekme “Fırsat önerisi”dir: son 3–30 günde rakibin indirim yaptığı ve hâlâ sürdürdüğü, eşleşmiş ürünleriniz listelenir.',
+      'Her satırda rakibin indirimi, rakibin ve sizin TL/kg fiyatınız ve bir öneri görürsünüz. “Karşı kampanya” rakibin TL/kg fiyatına eşitlemektir. Ürün için maliyet ve en düşük marj girdiyseniz (Fiyat önerisi ve marj sayfası) öneri bu sınırın altına inmez; sınırlandığında satırda yazar.',
+      '“İndirim takvimi” sekmesinde dönemi seçin (30, 90, 180 gün): hangi günlerde daha çok indirim yapıldığı, bayram ve özel günlerde günlük hamle sayısının normal günlere göre kaç kat olduğu, rakip rakip özet ve son indirim hamleleri görünür.',
+    ],
+    reading: [
+      '“İndirim hamlesi”: rakip ürününde yeni başlayan indirim (üstü çizili liste fiyatı) ya da fiyatın en az %5 düşmesi. Bir sitenin ilk okunduğu gün zaten indirimli olan ürünler sayılmaz, çünkü ne zaman başladığı bilinmez.',
+      '“Önde” rozeti: rakip indirim yaptı ama sizin fiyatınız hâlâ ondan düşük ya da eşit; bunu kampanya mesajınızda öne çıkarabilirsiniz.',
+      'Hafta günü ve bayram desenleri veri biriktikçe sağlamlaşır. Sistemde 2 haftadan az veri varsa ekranda uyarı çıkar; bu durumda yalnızca eğilim olarak okuyun. Dini bayramların tarihi birkaç gün oynayabilir.',
+      'Öneri yalnızca bir tavsiyedir; Ragyu fiyatı kendiliğinden değişmez.',
+    ],
+    faq: [
+      { q: 'Liste neden boş?', a: 'Eşleşmiş ürünlerinizde son günlerde indirim yapan rakip yoktur ya da sistem henüz yeterince tarama yapmamıştır. Aralığı 30 güne çıkarmayı deneyin.' },
+      { q: 'Neden bazı ürünlerde “Fiyatla karşılanamaz” yazıyor?', a: 'Rakibin fiyatına inmek, girdiğiniz maliyet ve en düşük marj sınırının altına düşürürdü. Bu durumda fiyat yerine hediye ya da paket kampanyası düşünebilirsiniz.' },
+      { q: 'Hafta sonu payı neye göre hesaplanıyor?', a: 'Hamlenin fark edildiği günün (Türkiye saatiyle) cumartesi ya da pazar olmasına göre. Rakip fiyatı gece değiştirip sabah taranırsa gün bir kayabilir.' },
+    ],
+    images: [],
+    keywords: ['indirim', 'takvim', 'hafta sonu', 'bayram', 'karşı kampanya', 'fırsat', 'rakip indirimi', 'pazarlama', 'fiyat düşüşü', 'öne çıkma'],
+  },
+  {
     id: 'alarmlar', group: 'reports', href: '/alarmlar', title: 'Fiyat alarmları',
     summary: 'Rakip fiyatı sizin fiyatınızın altına inince veya belirli oranda değişince haber verir.',
     purpose: 'Rakip hamlelerinden hemen haberdar olmanız için. Alarmlar uygulamanın içinde görünür (e-posta gönderimi yoktur).',
