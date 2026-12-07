@@ -9,9 +9,9 @@ let running = false;
 
 /**
  * Rakip kampanyaları: sistem her gün rakip sitelerin ana sayfasındaki afiş/duyuruları okur (işçi süreci).
- * Okuma herkese açıktır; "şimdi tara" tarama yetkisi ister ve siteyi yormamak için aynı siteyi 30 dakikada bir kez taratır.
+ * Şimdilik yalnız sistem yöneticisi (MARKETING_ADMIN_ONLY); "şimdi tara" ayrıca tarama yetkisi ister ve siteyi yormamak için aynı siteyi 30 dakikada bir kez taratır.
  */
-@Controller('api')
+@Perm('marketing:read') @Controller('api')
 export class CampaignsController {
   constructor(@Inject(DB) private db: Pool) {}
 
@@ -41,7 +41,7 @@ export class CampaignsController {
   }
 
   /** Şimdi tara: tek bir site (sourceId) ya da tüm siteler. */
-  @Perm('check:run') @Post('campaigns/scan')
+  @Perm('marketing:scan') @Post('campaigns/scan')
   async scan(@CurrentUser() u: AuthUser, @Body() body: unknown) {
     const b = parse(z.object({ sourceId: z.string().uuid().optional() }), body ?? {});
     if (running) throw httpErr(409, 'Bir kampanya taraması zaten sürüyor; bitince tekrar deneyin.', 'busy');

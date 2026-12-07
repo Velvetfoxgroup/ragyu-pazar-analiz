@@ -70,7 +70,7 @@ describe('Kampanya tarama ve API', () => {
     let l = (await admin.get('/api/campaigns')).body; expect(l.summary.activeCount).toBe(2); expect(l.summary.newCount).toBe(0); expect(l.summary.sourcesScanned).toBe(1);
     pages['https://www.macrocenter.com.tr/'] = fx('macrocenter-anasayfa.html').replace('</div>\n<div class="product">', '<a href="https://www.macrocenter.com.tr/et-urunlerinde-25-indirim-l-bbcd999"><img src="https://images.migrosone.com/macrocenter/banner/main_page_slider/9.jpg"></a></div>\n<div class="product">');
     const r2 = await scanSourceCampaigns(db, sid, { fetcher: fake, skipRateWait: true, now: NOW }); expect(r2.newCount).toBe(1);
-    l = (await viewer.get('/api/campaigns')).body; expect(l.summary.newCount).toBe(1); expect(l.new[0].offerText).toBe('%25 indirim'); expect(l.new[0].sourceName).toBe('Makro Market');
+    l = (await admin.get('/api/campaigns')).body; expect(l.summary.newCount).toBe(1); expect(l.new[0].offerText).toBe('%25 indirim'); expect(l.new[0].sourceName).toBe('Makro Market');
   });
   it('2 taramadır görünmeyen kampanya biter; hiç kampanya bulunamazsa kimse bitmiş sayılmaz', async () => {
     const db = getPool();
@@ -87,6 +87,7 @@ describe('Kampanya tarama ve API', () => {
     const r = await scanSourceCampaigns(db, sid, { fetcher: fake, skipRateWait: true, now: NOW }); expect(r.status).toBe('error');
     const l = (await admin.get('/api/campaigns')).body; expect(l.sources[0].lastScan.status).toBe('error');
     expect((await viewer.post('/api/campaigns/scan').set(H).send({})).status).toBe(403);
+    expect((await viewer.get('/api/campaigns')).status).toBe(403);   // pazarlama özellikleri şimdilik yalnız yönetici
     const due = await scanDueCampaigns(db, 3, 0); expect(due).toHaveLength(0);   // 22 saat içinde zaten tarandı
   });
 });

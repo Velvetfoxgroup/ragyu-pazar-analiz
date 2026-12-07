@@ -5,7 +5,7 @@
  */
 export type HelpGroup = 'start' | 'daily' | 'products' | 'reports' | 'data' | 'admin';
 /** Konuyu kimlerin görebileceği: boş = herkes. */
-export type HelpAccess = 'catalog:write' | 'user:manage' | 'audit:read' | 'not-viewer';
+export type HelpAccess = 'catalog:write' | 'user:manage' | 'audit:read' | 'not-viewer' | 'marketing:read';
 
 export interface HelpImage {
   file: string;            // apps/web/public/yardim/<file>
@@ -542,7 +542,7 @@ export const HELP: HelpSection[] = [
     keywords: ['mobil', 'telefon', 'cep', 'özet', 'sade', 'ana ekran', 'günlük özet', 'seçili ürünler', 'stoksuz', 'vpn', 'küçük ekran'],
   },
   {
-    id: 'rakip-kampanyalari', group: 'daily', href: '/kampanyalar', title: 'Rakip kampanyaları',
+    id: 'rakip-kampanyalari', group: 'daily', href: '/kampanyalar', access: 'marketing:read', title: 'Rakip kampanyaları',
     summary: 'Rakip sitelerin ana sayfasındaki kampanyaları her gün okur; yenileri Gösterge panelinde gösterir.',
     purpose: 'Rakiplerin hangi kampanyayı ne zaman çıkardığını kendiniz siteleri gezmeden görmeniz için. Sistem günde bir kez her rakibin ana sayfasındaki afiş ve duyuruları (ve varsa “Kampanyalar” sayfasını) okur; yalnızca bu bir ya da iki sayfaya bakar, siteyi yormaz.',
     steps: [

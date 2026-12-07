@@ -22,7 +22,7 @@ function Inner() {
     <div className="card sub">
       Sistem her gün rakip sitelerin ana sayfasındaki afiş ve duyuruları okur. <b>Sınır:</b> görselin içine yazılmış yazı okunamaz. Bu durumda başlık, bağlantı adresinden çıkarılır (satırda “başlık bağlantı adresinden alındı” yazar) ve indirim oranı eksik olabilir. Her satırdaki başlığa tıklayarak rakibin sayfasını açıp kontrol edin.
       <div className="row" style={{ marginTop: 8, alignItems: 'center' }}>
-        {can(me, 'check:run') && <button className="btn pri" disabled={!!busy} onClick={() => scan()}>{busy === 'all' ? 'Okunuyor…' : 'Şimdi tara'}</button>}
+        {can(me, 'marketing:scan') && <button className="btn pri" disabled={!!busy} onClick={() => scan()}>{busy === 'all' ? 'Okunuyor…' : 'Şimdi tara'}</button>}
         <span>{d.summary.sourcesScanned}/{d.summary.sourcesTotal} site okundu{d.summary.lastScanAt ? `, son okuma ${ago(d.summary.lastScanAt)}` : ''}.</span></div>
       {msg && <p style={{ margin: '8px 0 0' }}>{msg}</p>}
     </div>
@@ -33,8 +33,9 @@ function Inner() {
     <div className="card tw"><h3>Okuma durumu</h3><table><thead><tr><th>Rakip</th><th>Son okuma</th><th>Sonuç</th><th></th></tr></thead><tbody>
       {d.sources.map((s: any) => <tr key={s.sourceId}><td>{s.name}</td><td>{s.lastScan ? <>{ago(s.lastScan.at)}<div className="sub">{dt(s.lastScan.at)}</div></> : 'Henüz okunmadı'}</td>
         <td>{!s.lastScan ? '—' : s.lastScan.status === 'error' ? <span style={{ color: 'var(--bad)' }}>Okunamadı: {s.lastScan.error}</span> : s.lastScan.status === 'empty' ? 'Sayfada kampanya bulunamadı' : `${s.lastScan.found} kayıt bulundu`}</td>
-        <td className="r">{can(me, 'check:run') && <button className="btn sm" disabled={!!busy} onClick={() => scan(s.sourceId)}>{busy === s.sourceId ? 'Okunuyor…' : 'Şimdi tara'}</button>}</td></tr>)}
+        <td className="r">{can(me, 'marketing:scan') && <button className="btn sm" disabled={!!busy} onClick={() => scan(s.sourceId)}>{busy === s.sourceId ? 'Okunuyor…' : 'Şimdi tara'}</button>}</td></tr>)}
     </tbody></table></div>
   </>;
 }
-export default function Page() { return <Shell title="Rakip kampanyaları" sub="Rakip sitelerin ana sayfasında görünen kampanyalar"><Inner /></Shell>; }
+function Gate() { const me = useMe(); return can(me, 'marketing:read') ? <Inner /> : <div className="card muted">Bu sayfa şimdilik yalnızca sistem yöneticisine açıktır.</div>; }
+export default function Page() { return <Shell title="Rakip kampanyaları" sub="Rakip sitelerin ana sayfasında görünen kampanyalar"><Gate /></Shell>; }

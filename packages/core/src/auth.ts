@@ -9,7 +9,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export type Permission =
   | 'read' | 'catalog:write' | 'url:write' | 'check:run' | 'match:write' | 'match:approve'
   | 'gram:write' | 'gram:approve' | 'source:manage' | 'source:interval' | 'user:manage' | 'audit:read' | 'alert:resolve'
-  | 'match:self_approve' | 'source:request' | 'bulk:run';
+  | 'match:self_approve' | 'source:request' | 'bulk:run' | 'marketing:read' | 'marketing:scan';
 
 const P: Record<Role, Permission[]> = {
   admin: ['read', 'catalog:write', 'url:write', 'check:run', 'match:write', 'match:approve', 'gram:write', 'gram:approve', 'source:manage', 'source:interval', 'user:manage', 'audit:read', 'alert:resolve', 'match:self_approve', 'source:request', 'bulk:run'],
@@ -18,6 +18,13 @@ const P: Record<Role, Permission[]> = {
   approver: ['read', 'check:run', 'match:approve', 'match:self_approve', 'gram:approve', 'alert:resolve'],
   viewer: ['read'],
 };
+/**
+ * Pazarlama özellikleri (rakip kampanyaları, indirim takvimi, fırsat önerisi, pazarlama özeti ...) şimdilik YALNIZCA sistem yöneticisine açıktır.
+ * Herkese açmak için tek yapılacak: bu sabiti `false` yapın (okuma herkese, "şimdi tara" tarama yetkisi olan rollere açılır).
+ */
+export const MARKETING_ADMIN_ONLY = true;
+if (!MARKETING_ADMIN_ONLY) for (const r of ROLES) { P[r].push('marketing:read'); if (P[r].includes('check:run')) P[r].push('marketing:scan'); }
+else P.admin.push('marketing:read', 'marketing:scan');
 export const can = (role: Role, perm: Permission) => P[role]?.includes(perm) ?? false;
 export const permissionsOf = (role: Role) => P[role] ?? [];
 
