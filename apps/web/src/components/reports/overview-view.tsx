@@ -10,28 +10,33 @@ import { CheapestView } from './cheapest-view';
 import { SellerView } from './seller-view';
 import { SummaryView } from './summary-view';
 import { WeeklyView } from './weekly-view';
+import { MarketingView } from './marketing-view';
 import { ComparisonTable, CheapestTable, SellerTable, SummaryTable, WeeklyTable } from './report-tables';
 import { dt } from '@/lib/format';
 
 export const OVERVIEW_PARTS = [['comparison', 'Ürün karşılaştırma'], ['cheapest', 'En ucuz satıcılar'], ['seller', 'Seçilen satıcıyla kıyas'], ['summary', 'Fiyat özeti'], ['weekly', 'Dönemsel fiyat değişimi']] as const;
-export type OverviewPart = (typeof OVERVIEW_PARTS)[number][0];
+export type OverviewPart = (typeof OVERVIEW_PARTS)[number][0] | 'marketing';
+/** Pazarlama özeti bölümü: yalnızca yanıtta `marketing` verisi varsa (şimdilik sistem yöneticisi) bulunur. */
+export const MARKETING_PART = ['marketing', 'Pazarlama özeti'] as const;
+export const overviewParts = (withMarketing: boolean): readonly (readonly [OverviewPart, string])[] => (withMarketing ? [...OVERVIEW_PARTS, MARKETING_PART] : OVERVIEW_PARTS);
 /** "sections" parametresi (virgülle ayrılmış bölüm anahtarları) → seçili bölümler. Boş/geçersizse beşi de seçilir (en az bir bölüm zorunlu). */
-export function parseSections(v?: string | null): OverviewPart[] {
-  const want = new Set((v ?? '').split(',').map((x) => x.trim())); const out = OVERVIEW_PARTS.map((p) => p[0]).filter((k) => want.has(k));
-  return out.length ? out : OVERVIEW_PARTS.map((p) => p[0]);
+export function parseSections(v?: string | null, withMarketing = false): OverviewPart[] {
+  const all = overviewParts(withMarketing).map((p) => p[0]);
+  const want = new Set((v ?? '').split(',').map((x) => x.trim())); const out = all.filter((k) => want.has(k));
+  return out.length ? out : all;
 }
 
-export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData & { cheapest: any; sellers: { sourceId: string; name: string; rows: any[] }[]; sellerDefaulted: boolean; summary: any; weekly: any; sections?: string[] } }) {
+export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData & { cheapest: any; sellers: { sourceId: string; name: string; rows: any[] }[]; sellerDefaulted: boolean; summary: any; weekly: any; sections?: string[]; marketing?: any } }) {
   const m = useMemo(() => buildComparisonModel(rows), [rows]);
   const insights = useMemo(() => buildOverviewInsights(m, data), [m, data]);
   const { inventory: inv, movers: mv, health: h } = data; const k = m.compared.length;
   const issues = healthIssueCount(h);
   const sellers = data.sellers ?? []; const sellerNames = sellers.map((x) => x.name).join(', ');
-  const picked = new Set(data.sections?.length ? data.sections : OVERVIEW_PARTS.map((p) => p[0]));
-  const subs: Record<OverviewPart, string> = { comparison: `${rows.length} ürün`, cheapest: 'ürün başına en ucuz 5 güvenilir rakip',
-    seller: `${data.sellerDefaulted ? 'satıcı seçilmedi, en çok eşleşmesi olan rakip kullanıldı' : sellers.length > 1 ? `${sellers.length} seçilen satıcı` : 'seçilen satıcı'}`, summary: 'dağılım, kapsam ve fiyat aralığı', weekly: `${dt(data.weekly.meta.from)} → ${dt(data.weekly.meta.to)}` };
+  const parts = overviewParts(!!data.marketing); const picked = new Set(data.sections?.length ? data.sections : parts.map((p) => p[0]));
+  const subs: Record<string, string> = { comparison: `${rows.length} ürün`, cheapest: 'ürün başına en ucuz 5 güvenilir rakip',
+    seller: `${data.sellerDefaulted ? 'satıcı seçilmedi, en çok eşleşmesi olan rakip kullanıldı' : sellers.length > 1 ? `${sellers.length} seçilen satıcı` : 'seçilen satıcı'}`, summary: 'dağılım, kapsam ve fiyat aralığı', weekly: `${dt(data.weekly.meta.from)} → ${dt(data.weekly.meta.to)}`, marketing: 'kampanyalar, fiyat değişimleri ve fırsatlar tek sayfada' };
   // Yalnızca seçilen bölümler; numaralar seçilenlere göre sıralanır (içindekiler ve bölüm başlıkları aynı listeden gelir).
-  const sections = OVERVIEW_PARTS.filter(([k]) => picked.has(k)).map(([k, label], i) => ({ key: k, no: i + 1, title: k === 'seller' && sellerNames ? `${label}: ${sellerNames}` : label, sub: subs[k] }));
+  const sections = parts.filter(([k]) => picked.has(k)).map(([k, label], i) => ({ key: k, no: i + 1, title: k === 'seller' && sellerNames ? `${label}: ${sellerNames}` : label, sub: subs[k] }));
   const has = (k: OverviewPart) => sections.find((x) => x.key === k);
   return <div className="rk-view">
     <KpiRow>
@@ -42,7 +47,7 @@ export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData &
     </KpiRow>
     <div style={{ marginBottom: 14 }}><Insights items={insights} /></div>
     <div className="rk-charts">
-      <ChartCard title="İçindekiler" sub={`Bu rapor, ${sections.length === 5 ? 'beş raporun' : `seçilen ${sections.length} raporun`} konsolide halidir; her bölüm yeni sayfada başlar`}>
+      <ChartCard title="İçindekiler" sub={`Bu rapor, ${sections.length === parts.length ? (parts.length === 5 ? 'beş raporun' : 'tüm raporların') : `seçilen ${sections.length} raporun`} konsolide halidir; her bölüm yeni sayfada başlar`}>
         <ol className="rk-toc">{sections.map((x) => <li key={x.key}><b>{x.title}</b><small>{x.sub}</small></li>)}</ol>
       </ChartCard>
       <ChartCard title="Veri sağlığı" sub="Raporun güvenilirliğini etkileyen bekleyen işler">
@@ -69,6 +74,7 @@ export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData &
     </Section>}
     {has('summary') && <Section no={has('summary')!.no} title={has('summary')!.title}><SummaryView data={{ ...data.summary, rows }} /><SummaryTable rows={rows} data={data.summary} compact /></Section>}
     {has('weekly') && <Section no={has('weekly')!.no} title={has('weekly')!.title} note={`Dönem: ${dt(data.weekly.meta.from)} → ${dt(data.weekly.meta.to)}. Her uçta o anda geçerli güvenilir gözlem kullanılır.`}><WeeklyView rows={data.weekly.rows} /><WeeklyTable rows={data.weekly.rows} /></Section>}
+    {has('marketing') && data.marketing && <Section no={has('marketing')!.no} title={has('marketing')!.title} note={`Dönem: ${dt(data.marketing.meta.from)} → ${dt(data.marketing.meta.to)}.`}><MarketingView data={data.marketing} /></Section>}
   </div>;
 }
 
