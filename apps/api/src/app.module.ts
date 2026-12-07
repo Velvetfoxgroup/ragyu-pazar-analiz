@@ -17,9 +17,10 @@ import { PricingController } from './pricing.controller';
 import { SeasonController } from './season.controller';
 import { DiscoveryController } from './discovery.controller';
 import { MobileController } from './mobile.controller';
+import { CampaignsController } from './campaigns.controller';
 
 @Module({
-  controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController, OwnPricesController, ExportController, AnnotationsController, DiscoveryController, PriceAlertsController, PricingController, SeasonController, MobileController],
+  controllers: [AuthController, UsersController, CatalogController, CompetitorsController, ReportsController, MiscController, OwnPricesController, ExportController, AnnotationsController, DiscoveryController, PriceAlertsController, PricingController, SeasonController, MobileController, CampaignsController],
   providers: [{ provide: DB, useFactory: () => getPool() }, QueueService, ReportPdfService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

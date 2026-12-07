@@ -5,7 +5,8 @@
 - **Ürünler (tablo/kart):** konum rozeti, stok, kendi fiyat, rakip min/ort/maks, rakip sayısı, filtre çipleri. → `/urunler`; geniş yatay tablo yerine temel karar sütunları + ürün detayında ayrıntı.
 - **Fiyat karşılaştırma / 5 en ucuz / seçilen satıcı / özet / haftalık:** `/raporlar` (hepsi Excel'e aktarılır; "liste fiyatı", "kargo dahil" seçenekleri raporda açıkça etiketlenir).
 - **Satış performansı:** gerçek satış verisi gerektirir; entegrasyon yoksa uydurma sayı üretilmez, açıklama gösterilir.
-- **Fiyatlama kuralları** (ekranda boş) ve **kampanyalar**: ilk sürümde yok; boş menü olarak da gösterilmedi. Fiyat öneri motoru sonraki aşama.
+- **Rakip kampanyaları** (`/kampanyalar`, `campaigns` + `campaign_scans`, `packages/core/src/campaigns.ts`): rakip ana sayfalarındaki afiş/duyurular günde bir okunur; görsel içindeki yazı okunamaz (başlık alt metin → bağlantı metni → adres sırasıyla).
+- **Fiyatlama kuralları** (ekranda boş): ilk sürümde yok; boş menü olarak da gösterilmedi. Fiyat öneri motoru sonraki aşama.
 - Ekran görüntülerindeki çok sayıda *eşleşmeyen ürün* → `/eslesmeler` çalışma kuyruğu.
 - Görünen rakipler: fumeci.com, macrocenter.com.tr, market.amasyaeturunleri.com.tr, nebyandogal.com, organikasap.com, tazedirekt.com, etineniyisi.com (+ panelde dilekgurme.com, migros.com.tr). **Bunlara karşı hiçbir doğrulama yapılmadı;** adaptörleri (kaynak başına) gerçek sayfalar incelenerek yazılmalıdır.
 
