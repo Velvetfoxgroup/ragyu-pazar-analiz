@@ -16,7 +16,7 @@ FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 # PDF raporları için başsız Chromium + Türkçe karakter ve ₺ simgesi içeren yazı tipleri (API konteyneri kullanır).
-RUN apt-get update && apt-get install -y --no-install-recommends chromium fontconfig fonts-liberation fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends chromium fontconfig fonts-liberation fonts-dejavu-core tesseract-ocr tesseract-ocr-tur && rm -rf /var/lib/apt/lists/*
 ENV CHROMIUM_PATH=/usr/bin/chromium
 COPY --from=build /app /app
 RUN useradd -r -u 1001 app && chown -R app /app

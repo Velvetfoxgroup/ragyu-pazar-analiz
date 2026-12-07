@@ -23,3 +23,4 @@ export * from './campaigns';
 export * from './discount-calendar';
 export * from './rival-status';
 export * from './marketing-summary';
+export * from './ocr';

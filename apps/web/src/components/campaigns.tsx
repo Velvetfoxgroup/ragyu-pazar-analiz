@@ -6,15 +6,19 @@ import { ago } from '@/lib/format';
 
 const day = (d: string | null) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }) : null);
 
-/** Tek kampanya satırı: küçük görsel, başlık, rakip, teklif ve bitiş. */
-export function CampaignRow({ c, showImage = true }: { c: any; showImage?: boolean }) {
+/** Kampanya bağlantısı: kampanyanın kendi sayfası, yoksa bulunduğu sayfa. */
+export const campaignLink = (c: any): string | null => c.linkUrl ?? c.pageUrl ?? null;
+export const BASIS: Record<string, string> = { gorsel: 'afişteki yazı okundu', adres: 'başlık bağlantı adresinden alındı' };
+
+/** Sade tek kampanya satırı (gösterge paneli): başlık (bağlantılı), rakip, teklif, bitiş, karşılaştırdığımız ürün rozeti. */
+export function CampaignRow({ c }: { c: any }) {
+  const link = campaignLink(c);
   return (
-    <div className="row" style={{ alignItems: 'center', gap: 12, padding: '8px 0', borderTop: '1px solid var(--line, #e7e7ee)' }}>
-      {showImage && (c.imageUrl ? <img src={c.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" style={{ width: 88, height: 48, objectFit: 'cover', borderRadius: 6, background: '#f1f1f5' }} /> : <div style={{ width: 88, height: 48, borderRadius: 6, background: '#f1f1f5' }} />)}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div><b>{c.linkUrl ? <a href={c.linkUrl} target="_blank" rel="noopener noreferrer">{c.title}</a> : c.title}</b>{c.isNew && <span className="badge b-warn" style={{ marginLeft: 8 }}>Yeni</span>}</div>
-        <div className="sub">{c.sourceName}{c.offerText ? ` · ${c.offerText}` : ''}{c.endsAt ? ` · ${day(c.endsAt)} tarihine kadar` : ''}{c.imageOnly ? ' · başlık bağlantı adresinden alındı' : ''}</div>
-      </div>
+    <div style={{ padding: '8px 0', borderTop: '1px solid var(--line, #e7e7ee)' }}>
+      <div><b>{link ? <a href={link} target="_blank" rel="noopener noreferrer">{c.title}</a> : c.title}</b>
+        {c.isNew && <span className="badge b-warn" style={{ marginLeft: 8 }}>Yeni</span>}
+        {c.matched?.length > 0 && <span className="badge b-good" style={{ marginLeft: 8 }}>Karşılaştırdığımız ürünlerde</span>}</div>
+      <div className="sub">{c.sourceName}{c.offerText ? ` · ${c.offerText}` : ''}{c.endsAt ? ` · ${day(c.endsAt)} tarihine kadar` : ''}</div>
     </div>
   );
 }
