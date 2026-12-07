@@ -77,24 +77,37 @@ export async function safeFetch(rawUrl: string, opts: FetchOpts = {}): Promise<F
   throw new UrlBlockedError('Çok fazla yönlendirme.');
 }
 
-function once(u: URL, o: { timeoutMs: number; maxBytes: number; allow: string[]; userAgent?: string }) {
-  return new Promise<{ status: number; body: string; location?: string; contentType: string }>((resolve, reject) => {
+function once(u: URL, o: { timeoutMs: number; maxBytes: number; allow: string[]; userAgent?: string; binary?: boolean }) {
+  return new Promise<{ status: number; body: string; buf?: Buffer; location?: string; contentType: string }>((resolve, reject) => {
     const mod = u.protocol === 'https:' ? https : http;
     const req = mod.request(u, {
       method: 'GET', lookup: safeLookup(o.allow), timeout: o.timeoutMs,
-      headers: { 'User-Agent': o.userAgent ?? 'RagyuPazarAnaliz/1.0 (+fiyat izleme)', Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'tr-TR,tr;q=0.9' },
+      headers: { 'User-Agent': o.userAgent ?? 'RagyuPazarAnaliz/1.0 (+fiyat izleme)', Accept: o.binary ? 'image/*' : 'text/html,application/xhtml+xml', 'Accept-Language': 'tr-TR,tr;q=0.9' },
     }, (res) => {
       const status = res.statusCode ?? 0;
       if (status >= 300 && status < 400 && res.headers.location) { res.resume(); return resolve({ status, body: '', location: String(res.headers.location), contentType: '' }); }
       const chunks: Buffer[] = []; let size = 0;
       res.on('data', (c: Buffer) => { size += c.length; if (size > o.maxBytes) { req.destroy(new Error('Yanıt boyut sınırını aştı.')); } else chunks.push(c); });
-      res.on('end', () => resolve({ status, body: Buffer.concat(chunks).toString('utf8'), contentType: String(res.headers['content-type'] ?? '') }));
+      res.on('end', () => { const buf = Buffer.concat(chunks); resolve({ status, body: o.binary ? '' : buf.toString('utf8'), buf: o.binary ? buf : undefined, contentType: String(res.headers['content-type'] ?? '') }); });
       res.on('error', reject);
     });
     req.on('timeout', () => req.destroy(new Error('İstek zaman aşımına uğradı.')));
     req.on('error', reject);
     req.end();
   });
+}
+
+export interface BinaryResult { status: number; buf: Buffer; finalUrl: string; contentType: string }
+/** Görsel gibi ikili içeriği aynı güvenlik kurallarıyla (SSRF, yönlendirme, boyut/süre sınırı) indirir. */
+export async function safeFetchBuffer(rawUrl: string, opts: FetchOpts = {}): Promise<BinaryResult> {
+  const allow = opts.allow ?? allowedHostsFromEnv(); const maxBytes = opts.maxBytes ?? 4 * 1024 * 1024; let url = rawUrl;
+  for (let hop = 0; hop <= (opts.maxRedirects ?? 3); hop++) {
+    const u = validateUrlSyntax(url, allow);
+    const res = await once(u, { timeoutMs: opts.timeoutMs ?? 15000, maxBytes, allow, userAgent: opts.userAgent, binary: true });
+    if (res.status >= 300 && res.status < 400 && res.location) { url = new URL(res.location, u).toString(); continue; }
+    return { status: res.status, buf: res.buf ?? Buffer.alloc(0), finalUrl: u.toString(), contentType: res.contentType };
+  }
+  throw new UrlBlockedError('Çok fazla yönlendirme.');
 }
 
 export interface ImageProbe { ok: boolean; reason?: string }

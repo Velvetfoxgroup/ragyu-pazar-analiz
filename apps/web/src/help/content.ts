@@ -544,26 +544,26 @@ export const HELP: HelpSection[] = [
   {
     id: 'rakip-kampanyalari', group: 'daily', href: '/kampanyalar', access: 'marketing:read', title: 'Rakip kampanyaları',
     summary: 'Rakip sitelerin ana sayfasındaki kampanyaları her gün okur; yenileri Gösterge panelinde gösterir.',
-    purpose: 'Rakiplerin hangi kampanyayı ne zaman çıkardığını kendiniz siteleri gezmeden görmeniz için. Sistem günde bir kez her rakibin ana sayfasındaki afiş ve duyuruları (ve varsa “Kampanyalar” sayfasını) okur; yalnızca bu bir ya da iki sayfaya bakar, siteyi yormaz.',
+    purpose: 'Rakiplerin hangi kampanyayı ne zaman çıkardığını kendiniz siteleri gezmeden görmeniz için. Sistem günde bir kez her rakibin ana sayfasındaki afiş ve duyuruları (ve varsa “Kampanyalar” sayfasını) okur; kampanyanın kendi sayfasına da girip açıklamasına, bitiş tarihine ve içindeki ürünlere bakar. Siteyi yormamak için günde en çok birkaç sayfa açılır.',
     steps: [
       'Gösterge panelinde “Rakip kampanyaları” kartına bakın: kaç kampanya görünüyor, kaçı yeni çıktı ve en yenileri listelenir. “Hepsini gör” sol menüdeki “Rakip kampanyaları” sayfasını açar.',
-      'Sayfada kampanyalar rakibe göre gruplanır. Üç sekme vardır: “Kampanyalar” (indirim, 3 al 2 öde, ücretsiz teslimat gibi ifadesi olanlar), “Tanıtım afişleri” (içinde indirim sözcüğü olmayan afişler) ve “Biten” (son 14 günde ana sayfadan kalkanlar).',
-      'Bir satırdaki başlığa tıklayınca rakibin kendi sayfası yeni sekmede açılır; kampanyanın ayrıntısını orada doğrulayın.',
+      'Sayfada kampanyalar rakibe göre sade tablolar halinde listelenir: kampanya adı, açıklaması, teklif (örn. %15 indirim), bitiş tarihi ve ürünler. İki sekme vardır: “Kampanyalar” ve “Biten” (son 14 günde ana sayfadan kalkanlar). Yalnızca somut teklifi olan (indirim, yüzde, 3 al 2 öde, hediye, ücretsiz kargo) kampanya sayılır; logo, kategori ve genel tanıtım görselleri artık gösterilmez.',
+      'Bir satırdaki başlığa tıklayınca rakibin kampanya sayfası yeni sekmede açılır; ayrıntıyı orada doğrulayın. “Karşılaştırdığımız ürünlerde” rozeti, kampanya sayfasındaki ürünlerden en az biri sizin eşleştirdiğiniz bir ürünse çıkar; üstteki kutuyla yalnız bunları süzebilirsiniz.',
       'Beklemek istemezseniz “Şimdi tara” düğmesine basın (tüm siteler ya da tek site). Aynı site 30 dakikada bir kez okunur.',
     ],
     reading: [
       '“Yeni” rozeti, son 3 günde ilk kez görülen kampanyadır. Sistemin bir siteyi ilk okuduğu gün orada zaten var olanlar “yeni” sayılmaz.',
       'Bir kampanya art arda iki okumada görünmezse “Biten”e geçer; başlığında bitiş tarihi yazıyorsa o tarih geçince de biter.',
-      'Önemli sınır: görselin içine yazılmış yazı okunamaz. Bu durumda başlık bağlantı adresinden çıkarılır (satırda “başlık bağlantı adresinden alındı” yazar) ve indirim oranı bulunamayabilir. Hiç yazısı olmayan afişler “Tanıtım afişleri” sekmesine düşer; kampanya olup olmadığını afişe tıklayarak siz bakın.',
+      'Görsel afişlerin üzerindeki yazı, sunucudaki Tesseract programıyla okunur (görsel dışarı gönderilmez; aynı görsel tekrar okunmaz). Okunan yazıda indirim ifadesi varsa kampanya olur (satırda “afişteki yazı okundu” yazar). Süslü yazı tipleri, fotoğraf üstündeki küçük yazılar ve düşük kontrast zayıf okunur; okunamayan afişler kampanya sayılmaz, sayfanın altındaki “Okunamayan afişler” listesinde durur, merak ederseniz açıp bakın. Tesseract kurulu değilse sayfada uyarı çıkar; güncelleme için sunucuda docker compose up -d --build çalıştırılır.',
       '“Okuma durumu” tablosu her sitenin son okumasını ve hatayı gösterir. “Sayfada kampanya bulunamadı” yazıyorsa o sitenin ana sayfasında kampanya yoktur ya da sayfa yapısı değişmiştir.',
     ],
     faq: [
-      { q: 'Neden bir rakipte hiç kampanya görünmüyor?', a: 'Sitenin ana sayfasında yazılı bir kampanya yoksa ya da afişleri yalnızca görselden oluşuyorsa görünmez. “Tanıtım afişleri” sekmesine bakın. Siteler farklı yapıda olduğu için bazı rakiplerde okuma zayıf kalabilir.' },
+      { q: 'Neden bir rakipte hiç kampanya görünmüyor?', a: 'Sitenin ana sayfasında indirim içeren bir kampanya yoksa ya da afişin yazısı okunamayacak kadar süslüyse görünmez; “Okunamayan afişler” listesine bakın. Siteler farklı yapıda olduğu için bazı rakiplerde okuma zayıf kalabilir.' },
       { q: 'Kampanyalar ürün fiyatlarını da etkiler mi?', a: 'Hayır. Bu bölüm yalnızca ana sayfadaki duyuruları okur; ürün fiyatları kendi taramasıyla ayrıca izlenir.' },
       { q: 'Okumayı kapatmak istersem?', a: 'Sunucu yöneticisi işçi ayarlarına CAMPAIGN_SCAN=false ekleyerek günlük okumayı kapatabilir.' },
     ],
     images: [],
-    keywords: ['kampanya', 'indirim', 'afiş', 'banner', 'rakip kampanyası', 'ana sayfa', '3 al 2 öde', 'ücretsiz teslimat', 'yeni kampanya', 'pazarlama', 'duyuru'],
+    keywords: ['kampanya', 'indirim', 'afiş', 'okunamayan afiş', 'görsel okuma', 'tesseract', 'karşılaştırdığımız ürünlerde', 'banner', 'rakip kampanyası', 'ana sayfa', '3 al 2 öde', 'ücretsiz teslimat', 'yeni kampanya', 'pazarlama', 'duyuru'],
   },
   {
     id: 'indirim-takvimi', group: 'daily', href: '/indirim-takvimi', access: 'marketing:read', title: 'İndirim takvimi ve kampanya fırsatı',
