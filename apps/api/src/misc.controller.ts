@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Inject, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import type { Pool } from 'pg';
+import { enrichAlerts } from '@ragyu/core';
 import { DB, Public, Perm, CurrentUser, AuthUser, parse, httpErr, auditFrom, auditFilter, QueueService } from './infra';
 
 @Controller('api')
@@ -18,7 +19,7 @@ export class MiscController {
 
   @Get('alerts')
   async alerts(@CurrentUser() u: AuthUser, @Query('status') status = 'open') {
-    return (await this.db.query(`SELECT * FROM alerts WHERE org_id=$1 AND status=$2 ORDER BY created_at DESC LIMIT 500`, [u.orgId, status])).rows;
+    return enrichAlerts(this.db, u.orgId, (await this.db.query(`SELECT * FROM alerts WHERE org_id=$1 AND status=$2 ORDER BY created_at DESC LIMIT 500`, [u.orgId, status])).rows);
   }
 
   /** Uyarıyı kapat. Fiyat sıçramasında "kabul et" seçilirse gözlem güvenilir sayılır; aksi hâlde dışarıda kalır. */

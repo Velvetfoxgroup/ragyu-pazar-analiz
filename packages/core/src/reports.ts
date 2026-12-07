@@ -380,7 +380,7 @@ export async function worklist(db: Pool, orgId: string) {
     `SELECT t.id, t.url, t.last_error, t.last_attempt_at, t.last_success_at, t.consecutive_failures, s.name AS source_name, cp.title
        FROM tracked_urls t JOIN sources s ON s.id=t.source_id JOIN competitor_products cp ON cp.id=t.competitor_product_id
       WHERE t.org_id=$1 AND t.active AND t.last_status='error' ORDER BY t.consecutive_failures DESC, t.last_attempt_at DESC LIMIT 200`, [orgId]);
-  const alerts = await db.query(`SELECT * FROM alerts WHERE org_id=$1 AND status='open' ORDER BY created_at DESC LIMIT 300`, [orgId]);
+  const alerts = { rows: await enrichAlerts(db, orgId, (await db.query(`SELECT * FROM alerts WHERE org_id=$1 AND status='open' ORDER BY created_at DESC LIMIT 300`, [orgId])).rows) };
   const qtyDoubts = await db.query(
     `SELECT t.id AS tracked_url_id, t.url, cp.title, s.name AS source_name, o.reasons FROM tracked_urls t
        JOIN competitor_products cp ON cp.id=t.competitor_product_id JOIN sources s ON s.id=t.source_id
@@ -444,4 +444,65 @@ export function toCsv(cols: XlsxCol[], rows: Record<string, any>[]): Buffer {
   };
   const lines = [cols.map((c) => cell({ ...c, fmt: 'text' }, c.header)).join(';'), ...rows.map((r) => cols.map((c) => cell(c, r[c.key])).join(';'))];
   return Buffer.from('﻿' + lines.join('\r\n') + '\r\n', 'utf8');
+}
+
+
+export interface AlertContext {
+  /** Uygulama içi ürün sayfası: /urunler/<productId>. Ürüne bağlanamayan uyarıda null. */
+  productId: string | null; productName: string | null; sku: string | null;
+  /** Rakip ürün adı ve rakip sitesindeki adres (yeni sekmede açılır); Ragyu fiyat uyarısında Ragyu sitesi adresi. */
+  competitorTitle: string | null; sourceName: string | null; externalUrl: string | null; externalKind: 'competitor' | 'own' | null;
+  /** Ürüne/adrese bağlanamıyorsa nedeni (arayüz bunu link yerine yazar). */
+  unlinkedReason: string | null;
+  /** Fiyat sıçramasında mesajdan ayrıştırılan eski/yeni fiyat (kg veya paket fiyatı). */
+  jump: { from: number; to: number; pct: number; perKg: boolean } | null;
+}
+
+/** Uyarılara ürün adı, ürün sayfası ve rakip adresi bilgisini ekler (uyarı türüne göre ref_type üzerinden). */
+export async function enrichAlerts<T extends { id: string; type: string; ref_type: string; ref_id: string; message: string }>(db: Pool, orgId: string, alerts: T[]): Promise<(T & AlertContext)[]> {
+  if (!alerts.length) return [];
+  const byType = (t: string) => [...new Set(alerts.filter((a) => a.ref_type === t).map((a) => a.ref_id))];
+  const ctx = new Map<string, Partial<AlertContext> & { cpId?: string; variantId?: string; perKg?: boolean }>();
+  const key = (t: string, id: string) => `${t}:${id}`;
+  const obsIds = byType('observation');
+  if (obsIds.length) for (const r of (await db.query(
+    `SELECT o.id, o.url, o.competitor_product_id, o.unit_price, s.name AS source_name, cp.title FROM price_observations o JOIN competitor_products cp ON cp.id=o.competitor_product_id JOIN sources s ON s.id=cp.source_id WHERE o.org_id=$1 AND o.id = ANY($2)`, [orgId, obsIds])).rows)
+    ctx.set(key('observation', r.id), { cpId: r.competitor_product_id, externalUrl: r.url, externalKind: 'competitor', competitorTitle: r.title, sourceName: r.source_name, perKg: !!r.unit_price });
+  const urlIds = byType('tracked_url');
+  if (urlIds.length) for (const r of (await db.query(
+    `SELECT t.id, t.url, t.competitor_product_id, s.name AS source_name, cp.title FROM tracked_urls t JOIN competitor_products cp ON cp.id=t.competitor_product_id JOIN sources s ON s.id=t.source_id WHERE t.org_id=$1 AND t.id = ANY($2)`, [orgId, urlIds])).rows)
+    ctx.set(key('tracked_url', r.id), { cpId: r.competitor_product_id, externalUrl: r.url, externalKind: 'competitor', competitorTitle: r.title, sourceName: r.source_name });
+  const ownIds = byType('own_url');
+  if (ownIds.length) for (const r of (await db.query(`SELECT id, url, variant_id FROM own_urls WHERE org_id=$1 AND id = ANY($2)`, [orgId, ownIds])).rows)
+    ctx.set(key('own_url', r.id), { variantId: r.variant_id, externalUrl: r.url, externalKind: 'own', sourceName: 'Ragyu' });
+  const srcIds = byType('source');
+  if (srcIds.length) for (const r of (await db.query(`SELECT id, name FROM sources WHERE org_id=$1 AND id = ANY($2)`, [orgId, srcIds])).rows)
+    ctx.set(key('source', r.id), { sourceName: r.name });
+  // rakip ürün → Ragyu ürünü (onaylı eşleşme önce; yoksa incelemedeki/önerilen)
+  const cpIds = [...new Set([...ctx.values()].map((c) => c.cpId).filter(Boolean) as string[])];
+  const prodByCp = new Map<string, { productId: string; productName: string; sku: string }>();
+  if (cpIds.length) for (const r of (await db.query(
+    `SELECT DISTINCT ON (l.competitor_product_id) l.competitor_product_id AS cp, p.id AS product_id, p.name, v.sku
+       FROM product_links l JOIN product_variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id
+      WHERE l.org_id=$1 AND l.competitor_product_id = ANY($2) AND l.status IN ('approved','review','suggested')
+      ORDER BY l.competitor_product_id, (l.status='approved') DESC, l.created_at DESC`, [orgId, cpIds])).rows)
+    prodByCp.set(r.cp, { productId: r.product_id, productName: r.name, sku: r.sku });
+  const variantIds = [...new Set([...ctx.values()].map((c) => c.variantId).filter(Boolean) as string[])];
+  const prodByVariant = new Map<string, { productId: string; productName: string; sku: string }>();
+  if (variantIds.length) for (const r of (await db.query(`SELECT v.id, v.sku, p.id AS product_id, p.name FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.id = ANY($1)`, [variantIds])).rows)
+    prodByVariant.set(r.id, { productId: r.product_id, productName: r.name, sku: r.sku });
+
+  return alerts.map((a) => {
+    const c = ctx.get(key(a.ref_type, a.ref_id)) ?? {};
+    const prod = (c.cpId && prodByCp.get(c.cpId)) || (c.variantId && prodByVariant.get(c.variantId)) || null;
+    let jump: AlertContext['jump'] = null;
+    if (a.type === 'price_jump' || a.type === 'own_price_jump') {
+      const m = /(\d+(?:\.\d+)?)\s*→\s*(\d+(?:\.\d+)?)/.exec(a.message);
+      if (m) { const from = Number(m[1]), to = Number(m[2]); if (from > 0) jump = { from, to, pct: Math.round(((to - from) / from) * 1000) / 10, perKg: a.type === 'price_jump' && !!c.perKg }; }
+    }
+    let unlinkedReason: string | null = null;
+    if (!prod) unlinkedReason = a.ref_type === 'source' ? 'Bu uyarı tek bir ürüne değil, rakip sitenin tamamına aittir.' : c.cpId ? 'Bu rakip ürün henüz bir Ragyu ürünüyle eşleşmemiş.' : 'Uyarının ait olduğu ürün bulunamadı (kayıt silinmiş olabilir).';
+    return { ...a, productId: prod?.productId ?? null, productName: prod?.productName ?? null, sku: prod?.sku ?? null, competitorTitle: c.competitorTitle ?? null, sourceName: c.sourceName ?? null,
+      externalUrl: c.externalUrl ?? null, externalKind: c.externalKind ?? null, unlinkedReason, jump };
+  });
 }

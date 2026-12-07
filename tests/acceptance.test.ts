@@ -223,6 +223,31 @@ describe('A-D) Katalog, manuel URL, gramaj kıyası', () => {
     expect((await post(editor, `/api/urls/${trackedId}/check-now`)).body.status).toBe('ok');
     void db;
   });
+
+  it('aynı fiyat sıçraması her taramada yeni uyarı üretmez; uyarı ürün adı ve rakip adresiyle gelir', async () => {
+    const db = getPool(); const orgId = (await db.query('SELECT org_id FROM users LIMIT 1')).rows[0].org_id;
+    const t0 = new Date();
+    const open = async () => (await db.query(`SELECT a.* FROM alerts a JOIN price_observations o ON o.id=a.ref_id WHERE a.type='price_jump' AND a.status='open' AND o.tracked_url_id=$1`, [trackedId])).rows;
+    pages.set('/dana-kiyma-400-yeni', { html: page('1200.00', 'Dana Kıyma 400 g') });
+    for (let i = 0; i < 3; i++) await post(editor, `/api/urls/${trackedId}/check-now`);
+    expect(await open()).toHaveLength(1);
+    // fiyat çifti değişirse aynı satır güncellenir, yeni satır eklenmez
+    pages.set('/dana-kiyma-400-yeni', { html: page('1300.00', 'Dana Kıyma 400 g') });
+    await post(editor, `/api/urls/${trackedId}/check-now`);
+    const rows = await open(); expect(rows).toHaveLength(1); expect(rows[0].message).toMatch(/3250/);
+    const w = (await editor.get('/api/worklist')).body; const a = w.alerts.find((x: any) => x.id === rows[0].id);
+    expect(a.productId).toBeTruthy(); expect(a.productName).toBeTruthy(); expect(a.externalUrl).toContain('/dana-kiyma-400-yeni'); expect(a.externalKind).toBe('competitor');
+    expect(a.jump.to).toBe(3250); expect(a.jump.perKg).toBe(true);
+    // ürüne bağlanamayan uyarıda neden yazılır
+    const src = (await db.query('SELECT id FROM sources LIMIT 1')).rows[0].id;
+    await db.query(`INSERT INTO alerts(org_id,type,ref_type,ref_id,message) VALUES ($1,'stale_source','source',$2,'x') ON CONFLICT DO NOTHING`, [orgId, src]);
+    const w2 = (await editor.get('/api/worklist')).body; const s2 = w2.alerts.find((x: any) => x.type === 'stale_source');
+    expect(s2.productId).toBeNull(); expect(s2.unlinkedReason).toBeTruthy();
+    pages.set('/dana-kiyma-400-yeni', { html: page('340.00', 'Dana Kıyma 400 g') });
+    await post(editor, `/api/urls/${trackedId}/check-now`);
+    await db.query(`UPDATE alerts SET status='resolved' WHERE type='price_jump'`);
+    await db.query(`DELETE FROM price_observations WHERE tracked_url_id=$1 AND observed_at >= $2 AND quality='review'`, [trackedId, t0]); // sonraki testlerin sayımını bozmasın
+  });
 });
 
 describe('Raporlar: tarihsel doğruluk, kargo, Excel, satış', () => {

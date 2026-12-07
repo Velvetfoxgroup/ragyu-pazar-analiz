@@ -29,6 +29,25 @@ async function raiseAlert(db: Pool, orgId: string, type: string, refType: string
     [orgId, type, severity, refType, refId, message],
   );
 }
+/**
+ * Fiyat sıçraması uyarısı gözlem (obsId) başına anahtarlandığı için, kabul edilmeyen bir sıçrama her taramada yeni bir uyarı doğuruyordu
+ * (son "güvenilir" fiyat değişmediğinden aynı sıçrama yeniden tespit edilir). Artık aynı rakip adresi için açık bir sıçrama uyarısı varsa
+ * yenisi eklenmez: aynı fiyat çiftiyse uyarı olduğu gibi kalır (yalnız en yeni gözleme bağlanır, "Fiyatı kabul et" o gözlemi kabul eder);
+ * fiyat çifti değiştiyse aynı satır güncellenir.
+ */
+export async function raisePriceJumpAlert(db: Pool, orgId: string, trackedUrlId: string, obsId: string, message: string) {
+  const open = await db.query(
+    `SELECT a.id, a.message FROM alerts a JOIN price_observations o ON o.id=a.ref_id
+      WHERE a.org_id=$1 AND a.type='price_jump' AND a.status='open' AND o.tracked_url_id=$2 ORDER BY a.created_at DESC`, [orgId, trackedUrlId]);
+  if (open.rowCount) {
+    const keep = open.rows[0];
+    await db.query(`UPDATE alerts SET status='resolved', resolved_at=now() WHERE id = ANY($1) AND id <> $2`, [open.rows.map((r) => r.id), keep.id]);
+    await db.query(keep.message === message ? `UPDATE alerts SET ref_id=$2 WHERE id=$1` : `UPDATE alerts SET ref_id=$2, message=$3, created_at=now() WHERE id=$1`,
+      keep.message === message ? [keep.id, obsId] : [keep.id, obsId, message]);
+    return;
+  }
+  await raiseAlert(db, orgId, 'price_jump', 'observation', obsId, message);
+}
 async function resolveAlerts(db: Pool, type: string, refId: string) {
   await db.query(`UPDATE alerts SET status='resolved', resolved_at=now() WHERE type=$1 AND ref_id=$2 AND status='open'`, [type, refId]);
 }
@@ -208,6 +227,7 @@ export async function runCheck(db: Pool, trackedUrlId: string, opts: CheckOption
 
   const typeOf: Record<string, string> = { qty_unknown: 'qty_doubt', qty_conflict: 'qty_doubt', price_jump: 'price_jump', content_mismatch: 'content_mismatch', unit_family: 'match_issue' };
   for (const r of reasons) {
+    if (r.code === 'price_jump') { await raisePriceJumpAlert(db, orgId, t.id, obsId, `${t.source_name}: ${r.message}`); continue; }
     if (typeOf[r.code]) await raiseAlert(db, orgId, typeOf[r.code], r.code === 'price_jump' ? 'observation' : 'tracked_url', r.code === 'price_jump' ? obsId : t.id, `${t.source_name}: ${r.message}`);
   }
   return { runId, status, observationId: obsId, extracted: ex, reasons, checkedAt: at.toISOString(), unitPrice: up ? { value: up.value.toString(), per: up.per } : null, httpStatus: res.status };
