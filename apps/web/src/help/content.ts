@@ -5,7 +5,7 @@
  */
 export type HelpGroup = 'start' | 'daily' | 'products' | 'reports' | 'data' | 'admin';
 /** Konuyu kimlerin görebileceği: boş = herkes. */
-export type HelpAccess = 'catalog:write' | 'user:manage' | 'audit:read' | 'not-viewer';
+export type HelpAccess = 'catalog:write' | 'user:manage' | 'audit:read' | 'not-viewer' | 'marketing:read';
 
 export interface HelpImage {
   file: string;            // apps/web/public/yardim/<file>
@@ -540,6 +540,30 @@ export const HELP: HelpSection[] = [
       { file: 'mobil-secim.png', alt: 'Telefonda ürün seçme', caption: 'Ürün seç: arayın, dokunup ekleyin, Kaydet.', maxWidth: 360 },
     ],
     keywords: ['mobil', 'telefon', 'cep', 'özet', 'sade', 'ana ekran', 'günlük özet', 'seçili ürünler', 'stoksuz', 'vpn', 'küçük ekran'],
+  },
+  {
+    id: 'rakip-kampanyalari', group: 'daily', href: '/kampanyalar', access: 'marketing:read', title: 'Rakip kampanyaları',
+    summary: 'Rakip sitelerin ana sayfasındaki kampanyaları her gün okur; yenileri Gösterge panelinde gösterir.',
+    purpose: 'Rakiplerin hangi kampanyayı ne zaman çıkardığını kendiniz siteleri gezmeden görmeniz için. Sistem günde bir kez her rakibin ana sayfasındaki afiş ve duyuruları (ve varsa “Kampanyalar” sayfasını) okur; yalnızca bu bir ya da iki sayfaya bakar, siteyi yormaz.',
+    steps: [
+      'Gösterge panelinde “Rakip kampanyaları” kartına bakın: kaç kampanya görünüyor, kaçı yeni çıktı ve en yenileri listelenir. “Hepsini gör” sol menüdeki “Rakip kampanyaları” sayfasını açar.',
+      'Sayfada kampanyalar rakibe göre gruplanır. Üç sekme vardır: “Kampanyalar” (indirim, 3 al 2 öde, ücretsiz teslimat gibi ifadesi olanlar), “Tanıtım afişleri” (içinde indirim sözcüğü olmayan afişler) ve “Biten” (son 14 günde ana sayfadan kalkanlar).',
+      'Bir satırdaki başlığa tıklayınca rakibin kendi sayfası yeni sekmede açılır; kampanyanın ayrıntısını orada doğrulayın.',
+      'Beklemek istemezseniz “Şimdi tara” düğmesine basın (tüm siteler ya da tek site). Aynı site 30 dakikada bir kez okunur.',
+    ],
+    reading: [
+      '“Yeni” rozeti, son 3 günde ilk kez görülen kampanyadır. Sistemin bir siteyi ilk okuduğu gün orada zaten var olanlar “yeni” sayılmaz.',
+      'Bir kampanya art arda iki okumada görünmezse “Biten”e geçer; başlığında bitiş tarihi yazıyorsa o tarih geçince de biter.',
+      'Önemli sınır: görselin içine yazılmış yazı okunamaz. Bu durumda başlık bağlantı adresinden çıkarılır (satırda “başlık bağlantı adresinden alındı” yazar) ve indirim oranı bulunamayabilir. Hiç yazısı olmayan afişler “Tanıtım afişleri” sekmesine düşer; kampanya olup olmadığını afişe tıklayarak siz bakın.',
+      '“Okuma durumu” tablosu her sitenin son okumasını ve hatayı gösterir. “Sayfada kampanya bulunamadı” yazıyorsa o sitenin ana sayfasında kampanya yoktur ya da sayfa yapısı değişmiştir.',
+    ],
+    faq: [
+      { q: 'Neden bir rakipte hiç kampanya görünmüyor?', a: 'Sitenin ana sayfasında yazılı bir kampanya yoksa ya da afişleri yalnızca görselden oluşuyorsa görünmez. “Tanıtım afişleri” sekmesine bakın. Siteler farklı yapıda olduğu için bazı rakiplerde okuma zayıf kalabilir.' },
+      { q: 'Kampanyalar ürün fiyatlarını da etkiler mi?', a: 'Hayır. Bu bölüm yalnızca ana sayfadaki duyuruları okur; ürün fiyatları kendi taramasıyla ayrıca izlenir.' },
+      { q: 'Okumayı kapatmak istersem?', a: 'Sunucu yöneticisi işçi ayarlarına CAMPAIGN_SCAN=false ekleyerek günlük okumayı kapatabilir.' },
+    ],
+    images: [],
+    keywords: ['kampanya', 'indirim', 'afiş', 'banner', 'rakip kampanyası', 'ana sayfa', '3 al 2 öde', 'ücretsiz teslimat', 'yeni kampanya', 'pazarlama', 'duyuru'],
   },
   {
     id: 'alarmlar', group: 'reports', href: '/alarmlar', title: 'Fiyat alarmları',

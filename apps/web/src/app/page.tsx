@@ -2,14 +2,16 @@
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { t } from '@/lib/i18n';
-import { Shell, useLoad, Err, Loading, FreshBadge } from '@/components/ui';
+import { Shell, useLoad, Err, Loading, FreshBadge, useMe, can } from '@/components/ui';
 import { ago } from '@/lib/format';
 import { PriceChangeSites } from '@/components/price-changes';
+import { CampaignCard } from '@/components/campaigns';
 
 const ORDER = ['cheapest', 'same', 'below_avg', 'avg', 'above_avg', 'most_expensive', 'none'];
 const COLOR: Record<string, string> = { cheapest: '#1a7f4b', same: '#5b6b8c', below_avg: '#0e9aa7', avg: '#c58a00', above_avg: '#e0651f', most_expensive: '#c62828', none: '#9a9090' };
 
 function Inner() {
+  const me = useMe();
   const { data: d, error, loading } = useLoad(() => api('/dashboard'), []);
   if (!d) return <><Err msg={error} /><Loading on={loading} /></>;
   const total = d.totals.products || 1;
@@ -39,6 +41,7 @@ function Inner() {
         <div className="card"><h3>Son 7 gün: rakip fiyat hareketi</h3>{d.priceMovers.length === 0 ? <div className="muted">Karşılaştırılabilir değişim yok.</div> :
           <table><thead><tr><th>Rakip</th><th className="r">Artan</th><th className="r">Düşen</th><th className="r">Değişmeyen</th></tr></thead><tbody>{d.priceMovers.map((x: any) => <tr key={x.name}><td>{x.name}</td><td className="r" style={{ color: 'var(--bad)' }}>{x.up}</td><td className="r" style={{ color: 'var(--good)' }}>{x.down}</td><td className="r">{x.same}</td></tr>)}</tbody></table>}</div>
       </div>
+      {can(me, 'marketing:read') && <CampaignCard />}
       <PriceChangeSites />
       <div className="card"><h3>Rakip siteler</h3><div className="tw"><table><thead><tr><th>Rakip</th><th>Eşleşme kapsamı</th><th className="r">Onaylı eşleşme</th><th className="r">Güvenilir teklif</th><th>Veri durumu</th><th>Son başarılı kontrol</th></tr></thead><tbody>
         {d.sourcesWithCoverage.map((s: any) => { const h = fresh.find((x) => x.id === s.sourceId); const age = h?.last_success_at ? (Date.now() - new Date(h.last_success_at).getTime()) / 3600000 : null; const st = !h?.last_success_at ? 'never' : age! > h.stale_after_hours ? 'stale' : 'fresh';

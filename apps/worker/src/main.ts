@@ -1,4 +1,4 @@
-import { getPool, migrate, runCheck, claimDue, claimDueOwn, runOwnCheck, refreshStaleAlerts, Worker, makeQueue, redisConnection, SCRAPE_QUEUE, ScrapeJob } from '@ragyu/core';
+import { getPool, migrate, runCheck, claimDue, claimDueOwn, runOwnCheck, refreshStaleAlerts, scanDueCampaigns, Worker, makeQueue, redisConnection, SCRAPE_QUEUE, ScrapeJob } from '@ragyu/core';
 
 /**
  * Bağımsız veri toplama işçisi: API'den ayrı süreçtir, yeniden başlatılabilir.
@@ -48,11 +48,19 @@ async function main() {
       await db.query(`DELETE FROM login_attempts WHERE at < now() - interval '1 day'`);
     } catch (e: any) { console.error('[housekeeping]', e.message); }
   };
-  await tick(); await housekeeping(); void ownTick();
+  // Rakip kampanyaları: günde bir (22 saatten eski taramalar), sırayla ve nazikçe. Kapatmak için CAMPAIGN_SCAN=false.
+  let campBusy = false;
+  const campTick = async () => {
+    if (campBusy || process.env.CAMPAIGN_SCAN === 'false') return; campBusy = true;
+    try { const r = await scanDueCampaigns(db, 3, Number(process.env.CAMPAIGN_GAP_MS ?? 5000)); for (const x of r) console.log(`[kampanya] ${x.sourceId} → ${x.status} (${x.found} bulundu, ${x.newCount} yeni)`); }
+    catch (e: any) { console.error('[kampanya]', e.message); } finally { campBusy = false; }
+  };
+  await tick(); await housekeeping(); void ownTick(); setTimeout(() => void campTick(), 60_000);
+  const t4 = setInterval(campTick, 15 * 60_000);
   const t3 = setInterval(ownTick, 60_000);
   const t1 = setInterval(tick, 60_000); const t2 = setInterval(housekeeping, 10 * 60_000);
   console.log('Veri toplama işçisi çalışıyor.');
-  const stop = async () => { clearInterval(t1); clearInterval(t2); clearInterval(t3); await worker.close(); await queue.close(); process.exit(0); };
+  const stop = async () => { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(t4); await worker.close(); await queue.close(); process.exit(0); };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);
 }
 main().catch((e) => { console.error(e); process.exit(1); });
