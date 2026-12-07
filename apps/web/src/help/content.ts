@@ -589,6 +589,28 @@ export const HELP: HelpSection[] = [
     keywords: ['indirim', 'takvim', 'hafta sonu', 'bayram', 'karşı kampanya', 'fırsat', 'rakip indirimi', 'pazarlama', 'fiyat düşüşü', 'öne çıkma'],
   },
   {
+    id: 'rakip-durum', group: 'daily', href: '/rakip-durum', access: 'marketing:read', title: 'Rakip stok, yeni ürün ve kargo koşulları',
+    summary: 'Rakibin stoğu bitince, yeni ürün girince ve kargo koşulu değişince bilgi verir.',
+    purpose: 'Pazarlama fırsatlarını tek yerde toplar: rakibin stoğu tükenen ürünü öne çıkarmak, sisteme giren yeni rakip ürünlerden haberdar olmak ve rakiplerin ücretsiz kargo sınırındaki değişiklikleri izlemek.',
+    steps: [
+      '“Rakip stok, yeni ürün ve kargo” sayfasını açın. “Stoğu biten rakipler” sekmesinde, eşleşmiş ürünlerinizde stoğu tükenen rakipler listelenir; sağdaki öneri, rakiplerin tamamı mı yoksa bir kısmı mı stoksuz olduğuna göre ürünü öne çıkarmayı ya da önce fiyatı gözden geçirmeyi söyler.',
+      '“Yeni rakip ürünler” sekmesinde sisteme yeni girmiş ve henüz hiçbir ürününüzle eşleşmemiş rakip ürünleri görürsünüz. Menüdeki sarı sayı okunmamış bildirim sayısıdır. Ürünü eşleştirmek için Eşleşmeler sayfasındaki “Yeni ürünler”e gidin; bildirimi “Okundu” ile kapatın.',
+      '“Kargo ve sepet koşulları” sekmesinde her rakibin ücretsiz kargo sınırı ve minimum sepet tutarı ile değişiklik geçmişi görünür.',
+    ],
+    reading: [
+      'Stok bilgisi, rakip ürün sayfasındaki stok durumundan gelir ve fiyat taramasıyla birlikte güncellenir. Veri güncel değilse ya da eşleşme onaylı değilse ürün listeye girmez.',
+      'Önemli sınır (yeni ürün): sistem rakip sitelerin ürün listesini kendiliğinden taramaz. Bildirim, rakip ürün sisteme elle (ya da ileride otomatik keşifle) girdiğinde oluşur; dosyayla toplu yüklenenler bildirim üretmez. Rakibin sitesine yeni ürün koyduğunu kendiliğinden fark etmek ayrı bir geliştirmedir.',
+      'Önemli sınır (kargo): koşul yalnızca rakibin ana sayfasında yazı olarak geçiyorsa okunur (“1.500 TL ve üzeri ücretsiz kargo” gibi). Görselin içindeyse ya da sepet sayfasındaysa “Bulunamadı” yazar. Sistemin ilk okuduğu koşul “değişiklik” sayılmaz; sonraki farklar geçmişe yazılır.',
+    ],
+    faq: [
+      { q: 'Neden kargo koşulu “Bulunamadı”?', a: 'Rakip bu bilgiyi ana sayfada yazı olarak vermiyordur (ör. afiş görselinde ya da sepette). O rakip için koşulu şimdilik sitesinden elle kontrol edin.' },
+      { q: 'Yeni ürün bildirimi neden gelmedi?', a: 'Ürün sisteme elle eklenmemiştir ya da dosyayla yüklenmiştir; ayrıca zaten bir ürününüzle eşleşmiş ürünler için bildirim açılmaz.' },
+      { q: 'Stoğu biten ürün neden listede yok?', a: 'Eşleşme onay bekliyor, veri 48 saatten eski ya da ürünün adresi pasif olabilir. Ürün sayfasından durumu kontrol edin.' },
+    ],
+    images: [],
+    keywords: ['stok', 'stokta yok', 'tükendi', 'yeni ürün', 'alarm', 'kargo', 'ücretsiz kargo', 'minimum sepet', 'sepet tutarı', 'rakip', 'öne çıkar', 'pazarlama'],
+  },
+  {
     id: 'alarmlar', group: 'reports', href: '/alarmlar', title: 'Fiyat alarmları',
     summary: 'Rakip fiyatı sizin fiyatınızın altına inince veya belirli oranda değişince haber verir.',
     purpose: 'Rakip hamlelerinden hemen haberdar olmanız için. Alarmlar uygulamanın içinde görünür (e-posta gönderimi yoktur).',

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import type { Pool } from 'pg';
 import { safeFetch } from './ssrf';
+import { parseShipping, pageText, saveShipping } from './rival-status';
 
 /**
  * Rakip kampanya toplama. Rakip sitenin ANA SAYFASINDAKİ (ve varsa "Kampanyalar" sayfasındaki) afiş/duyuruları okur.
@@ -165,18 +166,19 @@ export async function scanSourceCampaigns(db: Pool, sourceId: string, opts: { tr
   };
   const extra: string[] = Array.isArray(s.config?.campaignUrls) ? s.config.campaignUrls.filter((x: unknown) => typeof x === 'string').slice(0, 2) : [];
   const home = s.config?.campaignHome ?? `https://${s.domain.replace(/^https?:\/\//, '').replace(/\/.*$/, '')}/`;
-  const queue = [home, ...extra]; const seenPages = new Set<string>(); const found = new Map<string, FoundCampaign>(); let pages = 0; let lastErr: string | undefined; let discovered = false;
+  const queue = [home, ...extra]; const seenPages = new Set<string>(); const found = new Map<string, FoundCampaign>(); let pages = 0; let lastErr: string | undefined; let discovered = false; let homeHtml: string | null = null;
   while (queue.length && pages < 2) {
     const url = queue.shift()!; if (seenPages.has(url)) continue; seenPages.add(url);
     await wait();
     try {
       const res = await fetcher(url, { timeoutMs: 15000, maxBytes: 3 * 1024 * 1024 });
       if (res.status >= 400) { lastErr = `${url} → HTTP ${res.status}`; continue; }
-      pages++;
+      pages++; if (homeHtml === null) homeHtml = res.body;
       for (const c of extractCampaigns(res.body, res.finalUrl, now)) if (!found.has(c.key)) found.set(c.key, c);
       if (!discovered && !extra.length) { discovered = true; const cp = findCampaignPage(res.body, res.finalUrl); if (cp) queue.push(cp); }
     } catch (e: any) { lastErr = `${url} → ${e.message}`; }
   }
+  if (homeHtml) { try { await saveShipping(db, s.org_id, s.id, parseShipping(pageText(homeHtml))); } catch (e: any) { console.error('[kargo]', e.message); } }
   if (pages === 0) return done({ sourceId, status: 'error', pages, found: 0, newCount: 0, error: lastErr ?? 'Sayfa okunamadı' });
 
   const first = Number((await db.query(`SELECT count(*) n FROM campaign_scans WHERE source_id=$1 AND status IN ('ok','empty') AND id<>$2`, [s.id, scan.id])).rows[0].n) === 0;
