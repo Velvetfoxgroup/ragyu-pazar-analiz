@@ -184,10 +184,14 @@ export const HELP: HelpSection[] = [
       'Başarısız tarama: son denemesinde hata alan rakip sayfaları.',
       'Gramaj belirsizliği: paket gramajı bilinmediği için kg fiyatı hesaplanamayan teklifler.',
       'Önemli fiyat değişimi: son 7 günde %10 veya daha fazla değişen fiyatlar.',
+      'İnceleme uyarıları: her satırda uyarının hangi ürüne ait olduğu yazar. Ürün adına tıklayınca uygulamadaki ürün sayfası, “… ürün sayfası ↗” bağlantısına tıklayınca rakibin sayfası yeni sekmede açılır. Ürüne bağlanamayan uyarıda bağlantı yerine nedeni yazılır.',
+      'Fiyat sıçraması uyarısı: “Fiyat 1.212 TL/kg iken 1.800 TL/kg oldu (arttı, %48,5)” gibi okunur. Gerçek bir zam olabilir ya da sayfadan yanlış okunmuş olabilir; rakip sayfasına bakarak karar verin.',
     ],
-    faq: [{ q: 'Bir iş listeden nasıl kaybolur?', a: 'İşi yaptığınızda (eşleşmeyi onayladığınızda, gramajı düzelttiğinizde, hatalı sayfayı pasife aldığınızda) bir sonraki yenilemede listeden çıkar.' }],
+    faq: [{ q: 'Bir iş listeden nasıl kaybolur?', a: 'İşi yaptığınızda (eşleşmeyi onayladığınızda, gramajı düzelttiğinizde, hatalı sayfayı pasife aldığınızda) bir sonraki yenilemede listeden çıkar.' },
+      { q: 'Fiyat sıçraması uyarısında “Fiyatı kabul et” ile “Kapat” arasındaki fark nedir?', a: '“Fiyatı kabul et” yeni fiyatı gerçek sayar: karşılaştırmalara girer, sonraki kontroller bu fiyatı esas alır ve uyarı kapanır. “Kapat” yalnızca uyarıyı kapatır; yeni fiyat kabul edilmediği için karşılaştırmalara girmez. Rakip fiyatı gerçekten yükseldiyse “Fiyatı kabul et”i seçin; sayfadan yanlış okunduğunu düşünüyorsanız “Kapat”ı seçin.' },
+      { q: 'Aynı fiyat sıçraması uyarısı neden tekrar tekrar görünüyordu?', a: 'Kabul edilmeyen bir sıçrama, her taramada yeniden tespit edildiği için her seferinde yeni bir satır açıyordu. Artık aynı rakip ürün için tek satır tutulur: fiyat aynıysa satır olduğu gibi kalır, fiyat başka bir değere geçerse aynı satır güncellenir.' }],
     images: [{ file: 'gunluk.png', alt: 'Günlük çalışma listesi', caption: 'Günlük çalışma listesi.', marks: ['Dört sayaç kutusu', 'Onay bekleyen eşleşmelerin listesi'] }],
-    keywords: ['günlük', 'iş listesi', 'yapılacaklar', 'bugün', 'çalışma listesi', 'bekleyen işler', 'başarısız tarama', 'gramaj belirsiz', 'önemli değişim'],
+    keywords: ['günlük', 'iş listesi', 'yapılacaklar', 'bugün', 'çalışma listesi', 'bekleyen işler', 'başarısız tarama', 'gramaj belirsiz', 'önemli değişim', 'fiyat sıçraması', 'inceleme uyarısı', 'uyarı', 'fiyatı kabul et', 'kapat', 'ürün linki', 'tekrar eden uyarı'],
   },
 
   // ───────────────────────── ÜRÜNLER VE EŞLEŞMELER ─────────────────────────
