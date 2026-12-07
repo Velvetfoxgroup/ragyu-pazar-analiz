@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Param, Query, Req, Res } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { ReportFilters, comparison, cheapest, sellerCompare, summary, overview, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, toCsv, heatmap, categoryReport, competitorPerformance, XlsxCol, POSITION_LABEL } from '@ragyu/core';
+import { ReportFilters, comparison, cheapest, sellerCompare, summary, overview, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, toCsv, heatmap, categoryReport, competitorPerformance, marketingSummary, can, XlsxCol, POSITION_LABEL } from '@ragyu/core';
 import { DB, COOKIE, CurrentUser, AuthUser, httpErr, auditFrom } from './infra';
 import { ReportPdfService, PDF_REPORTS } from './report-pdf';
 
@@ -35,6 +35,8 @@ export class ReportsController {
   @Get('reports/:name')
   async report(@CurrentUser() u: AuthUser, @Param('name') name: string, @Query() q: Record<string, string>, @Res() res: any, @Req() req: any) {
     // PDF: aynı yetki (read) — raporu görebilen her rol indirebilir. İndirmeler denetim kaydına yazılır (raporlar fiyat stratejisi içerir).
+    const needMarketing = () => { if (!can(u.role, 'marketing:read')) throw httpErr(403, 'Pazarlama raporu şimdilik yalnızca sistem yöneticisine açıktır.', 'forbidden'); };
+    if (name === 'marketing') needMarketing();
     if (q.format === 'pdf') {
       if (!PDF_REPORTS[name]) throw httpErr(400, 'Bu rapor için PDF henüz hazır değil.', 'pdf_unsupported');
       const buf = await this.pdf.render(name, q, { name: COOKIE, value: req.cookies?.[COOKIE] });
@@ -43,9 +45,17 @@ export class ReportsController {
       res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${this.pdf.filenameFor(name)}"`, 'Cache-Control': 'no-store' }); return res.send(buf);
     }
     const f = parseFilters(q); const csv = q.format === 'csv'; const xlsx = q.format === 'xlsx' || csv; // csv: aynı sütunlar, “;” ayırıcılı
+    if (name === 'marketing') {
+      if (xlsx) throw httpErr(400, 'Pazarlama özeti için Excel/CSV çıktısı yok; PDF indirebilirsiniz.', 'xlsx_unsupported');
+      const to = q.to ? new Date(q.to) : undefined; const from = q.from ? new Date(q.from) : undefined;
+      if ((to && isNaN(to.getTime())) || (from && isNaN(from.getTime()))) throw httpErr(400, 'Tarih geçersiz.', 'validation');
+      return res.json(await marketingSummary(this.db, u.orgId, { from, to }));
+    }
     if (name === 'overview') { if (xlsx) throw httpErr(400, 'Genel özet raporu için Excel/CSV çıktısı yok; PDF indirebilirsiniz. Tabloları ilgili rapor sekmelerinden indirebilirsiniz.', 'xlsx_unsupported'); const to = q.to ? new Date(q.to) : undefined; const from = q.from ? new Date(q.from) : undefined;
       if ((to && isNaN(to.getTime())) || (from && isNaN(from.getTime()))) throw httpErr(400, 'Tarih geçersiz.', 'validation');
-      return res.json(await overview(this.db, u.orgId, f, { sellerSourceIds: [...(q.sellerSourceIds ?? '').split(','), q.sellerSourceId ?? ''].map((x) => x.trim()).filter(Boolean), from, to })); }
+      const ov = await overview(this.db, u.orgId, f, { sellerSourceIds: [...(q.sellerSourceIds ?? '').split(','), q.sellerSourceId ?? ''].map((x) => x.trim()).filter(Boolean), from, to });
+      // Pazarlama bölümü yalnızca yetkili rollerin yanıtına girer (şimdilik sistem yöneticisi).
+      return res.json(can(u.role, 'marketing:read') ? { ...ov, marketing: await marketingSummary(this.db, u.orgId, { from, to }) } : ov); }
     const send = async (title: string, meta: any, cols: XlsxCol[], rows: any[], json: any) => {
       if (!xlsx) return res.json(json);
       if (csv) { res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}.csv"` }); return res.send(toCsv(cols, rows)); }

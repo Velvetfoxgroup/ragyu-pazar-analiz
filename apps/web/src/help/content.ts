@@ -611,6 +611,28 @@ export const HELP: HelpSection[] = [
     keywords: ['stok', 'stokta yok', 'tükendi', 'yeni ürün', 'alarm', 'kargo', 'ücretsiz kargo', 'minimum sepet', 'sepet tutarı', 'rakip', 'öne çıkar', 'pazarlama'],
   },
   {
+    id: 'pazarlama-ozeti', group: 'reports', href: '/raporlar', access: 'marketing:read', title: 'Haftalık pazarlama özeti',
+    summary: 'Rakip kampanyaları, en çok değişen fiyatlar ve fırsatlar tek sayfada; PDF olarak indirilir.',
+    purpose: 'Pazarlama toplantısına ya da haftalık değerlendirmeye hazır tek sayfalık özet. Rakip kampanyaları, indirim hamleleri, karşı kampanya gereken ürünler, stoğu biten rakipler, yeni rakip ürünleri ve kargo koşulu değişikliklerini bir araya getirir.',
+    steps: [
+      'Raporlar sayfasında “Haftalık pazarlama özeti” sekmesini açın. Başlangıç ve bitiş tarihi boşsa son 7 gün alınır; isterseniz tarihleri seçin.',
+      '“PDF indir” düğmesi aynı özeti PDF olarak indirir (yatay A4).',
+      'Genel özet raporunda “Pazarlama özeti” bölümü de bulunur. PDF’e dahil edilecek bölümler listesinden bu bölümü işaretleyip kaldırabilirsiniz.',
+    ],
+    reading: [
+      'Üstteki dört kutu: rakip kampanya sayısı (yeni ve biten), dönemdeki indirim hamlesi, karşı kampanya gereken ürün sayısı ve stoğu biten rakip ürünü sayısı.',
+      '“Özet yorum” maddeleri verilerden otomatik üretilir; her madde ilgili bölümün ayrıntısına işaret eder. Ayrıntı için ilgili sayfalara bakın: Rakip kampanyaları, İndirim takvimi ve fırsatlar, Rakip stok yeni ürün ve kargo.',
+      'Bu özet, o sayfalardaki verilerin derlemesidir; sınırları da aynıdır: kampanyalar rakip ana sayfalarından okunur ve görselin içindeki yazı okunamaz; fırsat önerisi yalnızca tavsiyedir.',
+      'Excel/CSV çıktısı yoktur; yalnızca ekran ve PDF vardır.',
+    ],
+    faq: [
+      { q: 'Neden “Kampanya yok” görünüyor?', a: 'Rakip kampanya okuması günde bir çalışır. İlk günlerde ya da rakip yalnızca görsel afiş kullanıyorsa boş kalabilir. Rakip kampanyaları sayfasından “Şimdi tara” ile deneyebilirsiniz.' },
+      { q: 'Bu rapor otomatik e-posta ile gelir mi?', a: 'Hayır, şimdilik elle indirilir. Haftalık e-posta, e-posta (SMTP) ayarları hazır olunca eklenebilir.' },
+    ],
+    images: [],
+    keywords: ['pazarlama', 'haftalık', 'özet', 'pdf', 'kampanya', 'rapor', 'fırsat', 'genel özet', 'tek sayfa'],
+  },
+  {
     id: 'alarmlar', group: 'reports', href: '/alarmlar', title: 'Fiyat alarmları',
     summary: 'Rakip fiyatı sizin fiyatınızın altına inince veya belirli oranda değişince haber verir.',
     purpose: 'Rakip hamlelerinden hemen haberdar olmanız için. Alarmlar uygulamanın içinde görünür (e-posta gönderimi yoktur).',

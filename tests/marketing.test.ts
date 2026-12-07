@@ -73,6 +73,15 @@ describe('Kampanya fırsatı ve takvim API', () => {
     await admin.put(`/api/variants/${variantId}/pricing`).set(H).send({ cost: 250, minMarginPct: 25, offsetPct: 0 });
     x = (await admin.get('/api/marketing/opportunities')).body.rows[0]; expect(x.counterPrice).toBeNull(); expect(x.limited).toBe(true);
   });
+  it('haftalık pazarlama özeti: yönetici görür, içerik fırsat ve fiyat değişimini taşır; editör 403; Genel özet bölümü yalnız yöneticide', async () => {
+    const r = await admin.get('/api/reports/marketing'); expect(r.status).toBe(200);
+    expect(r.body.kpis.behind).toBe(1); expect(r.body.kpis.discountMoves).toBe(1); expect(r.body.movers.falls[0].changePct).toBeCloseTo(-12.5, 1); expect(r.body.opportunities.behind[0].productName).toBe('Dana Kıyma');
+    expect(r.body.insights.join(' ')).toContain('Dana Kıyma'); expect(r.body.meta.formula).toContain('Kampanyalar');
+    expect((await editor.get('/api/reports/marketing')).status).toBe(403); expect((await editor.get('/api/reports/marketing?format=pdf')).status).toBe(403);
+    expect((await admin.get('/api/reports/marketing?format=xlsx')).status).toBe(400);
+    const ov = (await admin.get('/api/reports/overview')).body; expect(ov.marketing.kpis.behind).toBe(1);
+    const ov2 = (await editor.get('/api/reports/overview')).body; expect(ov2.rows).toBeDefined(); expect(ov2.marketing).toBeUndefined();
+  });
   it('rakip indirimi bitince fırsat listesinden kalkar; Ragyu zaten ucuzsa "öne çıkar" notu', async () => {
     const db = getPool(); body.v = html('320.00');
     await runCheck(db, trackedId, { trigger: 'manual', skipRateWait: true, now: () => new Date(Date.now() - 5 * 60000) });

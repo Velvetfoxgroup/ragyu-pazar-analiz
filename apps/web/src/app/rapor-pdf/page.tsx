@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { dt } from '@/lib/format';
 import { PRINTABLE } from '@/components/reports/registry';
 import { ReportKitStyle } from '@/components/report-kit';
-import { OVERVIEW_PARTS, parseSections } from '@/components/reports/overview-view';
+import { overviewParts, parseSections } from '@/components/reports/overview-view';
 
 const FILTER_LABELS: [string, string, (v: string) => string][] = [
   ['category', 'Kategori', (v) => v], ['q', 'Ürün araması', (v) => v], ['stock', 'Stok', (v) => ({ in: 'Stokta olanlar', all: 'Tümü', out: 'Stokta olmayanlar' } as any)[v] ?? v],
@@ -20,7 +20,7 @@ export default function Page() {
     const sp = new URLSearchParams(window.location.search); const report = sp.get('report') ?? 'comparison'; sp.delete('report');
     const query = Object.fromEntries(sp.entries());
     if (!PRINTABLE[report]) { setErr('Bu rapor için PDF desteklenmiyor.'); return; }
-    Promise.all([api<any>(`/reports/${report}`, { query }), api<any>('/auth/me')]).then(([data, me]) => setState({ report, query, data: report === 'overview' ? { ...data, sections: parseSections(query.sections) } : data, me })).catch((e) => setErr(e.message ?? 'Rapor yüklenemedi.'));
+    Promise.all([api<any>(`/reports/${report}`, { query }), api<any>('/auth/me')]).then(([data, me]) => setState({ report, query, data: report === 'overview' ? { ...data, sections: parseSections(query.sections, !!data.marketing) } : data, me })).catch((e) => setErr(e.message ?? 'Rapor yüklenemedi.'));
   }, []);
   useEffect(() => {
     if (state) { const t = setTimeout(() => document.body.setAttribute('data-report-ready', '1'), 150); return () => clearTimeout(t); }
@@ -32,7 +32,7 @@ export default function Page() {
   const filters = FILTER_LABELS.filter(([k]) => state.query[k]).map(([k, l, f]) => `${l}: ${f(state.query[k])}`);
   if (!state.query.category) filters.unshift('Kategori: Tümü');
   if (!state.query.stock) filters.push('Stok: Stokta olanlar');
-  if (state.report === 'overview') { const sel = state.data.sections as string[]; filters.push(`Bölümler: ${sel.length === OVERVIEW_PARTS.length ? 'tümü' : OVERVIEW_PARTS.filter(([k]) => sel.includes(k)).map((x) => x[1]).join(', ')}`); }
+  if (state.report === 'overview') { const sel = state.data.sections as string[]; filters.push(`Bölümler: ${sel.length === overviewParts(!!state.data.marketing).length ? 'tümü' : overviewParts(!!state.data.marketing).filter(([k]) => sel.includes(k)).map((x) => x[1]).join(', ')}`); }
   filters.push(`Fiyat esası: ${meta.priceBasis}`, `Kargo: ${meta.shippingIncluded ? 'dahil' : 'hariç'}`);
   return <div className="rk-print">
     <style dangerouslySetInnerHTML={{ __html: `:root{color-scheme:light}html,body{background:#fff!important;color:#000}.rk-print{padding:0;max-width:none}.rk-hd{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2px solid var(--brand);padding-bottom:10px;margin-bottom:14px}.rk-hd h1{font-size:22px;margin:6px 0 2px}.rk-meta{font-size:12.5px;color:var(--muted);text-align:right;line-height:1.6}.rk-filters{font-size:12.5px;color:var(--muted);margin-bottom:12px}.rk-foot{font-size:11.5px;color:var(--muted);margin-top:10px}.rk-table table{font-size:12px}.rk-table th,.rk-table td{padding:5px 7px}tr{break-inside:avoid}.rk-wide{break-after:page}thead{display:table-header-group}.card{margin-bottom:12px}@media print{.rk-card,.card{box-shadow:none}}` }} />
