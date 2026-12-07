@@ -21,3 +21,4 @@ export * from './pricing';
 export * from './season';
 export * from './campaigns';
 export * from './discount-calendar';
+export * from './rival-status';

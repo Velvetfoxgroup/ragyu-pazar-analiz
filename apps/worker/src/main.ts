@@ -1,4 +1,4 @@
-import { getPool, migrate, runCheck, claimDue, claimDueOwn, runOwnCheck, refreshStaleAlerts, scanDueCampaigns, Worker, makeQueue, redisConnection, SCRAPE_QUEUE, ScrapeJob } from '@ragyu/core';
+import { getPool, migrate, runCheck, claimDue, claimDueOwn, runOwnCheck, refreshStaleAlerts, scanDueCampaigns, generateNewProductNotices, Worker, makeQueue, redisConnection, SCRAPE_QUEUE, ScrapeJob } from '@ragyu/core';
 
 /**
  * Bağımsız veri toplama işçisi: API'den ayrı süreçtir, yeniden başlatılabilir.
@@ -44,6 +44,7 @@ async function main() {
   const housekeeping = async () => {
     try {
       await refreshStaleAlerts(db);
+      await generateNewProductNotices(db);
       await db.query(`DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - interval '1 day'`);
       await db.query(`DELETE FROM login_attempts WHERE at < now() - interval '1 day'`);
     } catch (e: any) { console.error('[housekeeping]', e.message); }

@@ -116,7 +116,7 @@ export async function campaignOpportunities(db: Pool, orgId: string, days = 7, n
   for (const v of comp.rows) {
     if (!v.ownPrice || !v.ownUnitPrice) continue;
     for (const o of v.offers) {
-      const m = byCp.get(o.competitorProductId); if (!m || !o.eligible || !o.unitPrice || !o.salePrice) continue;
+      const m = byCp.get(o.competitorProductId); if (!m || !o.eligible || o.inStock === false || !o.unitPrice || !o.salePrice) continue;
       // Hâlâ sürüyor mu: indirim hâlâ görünüyor ya da fiyat hamledeki seviyede.
       const stillDisc = o.listPrice !== null && new Decimal(o.listPrice).gt(o.salePrice);
       const stillLow = m.newPrice !== null && new Decimal(o.salePrice).lte(new Decimal(m.newPrice).mul('1.001'));
