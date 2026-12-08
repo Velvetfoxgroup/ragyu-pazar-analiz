@@ -35,24 +35,36 @@ export function Shell({ children, title, sub, actions }: { children: React.React
   const [pendingApprovals, setPendingApprovals] = useState(0);
   useEffect(() => { api<{ pending: number }>('/approvals/summary').then((r) => setPendingApprovals(r.pending)).catch(() => 0); }, [path]);
   if (!me) return <div className="login muted">{t('common.loading')}</div>;
-  const items: [string, string][] = [['/', 'nav.dashboard'], ['/gunluk', 'nav.worklist'], ['/urunler', 'nav.products'], ['/eslesmeler', 'nav.matches'], ['/raporlar', 'nav.reports'], ['/rakip-performansi', 'nav.performance'], ['/en-cok-indirim', 'nav.topDiscounts'], ['/alarmlar', 'nav.alerts'], ['/mevsim-analizi', 'nav.season'],  ['/kaynaklar', 'nav.sources']];
-  if (can(me, 'marketing:read')) items.splice(items.findIndex(([h]) => h === '/alarmlar'), 0, ['/kampanyalar', 'nav.campaigns'], ['/indirim-takvimi', 'nav.discounts'], ['/rakip-durum', 'nav.status']);
-  if (me.role !== 'viewer') items.splice(items.findIndex(([h]) => h === '/alarmlar') + 1, 0, ['/fiyat-onerisi', 'nav.pricing']);
-  if (can(me, 'catalog:write')) items.push(['/ice-aktar', 'nav.import']);
-  if (me.role !== 'viewer') items.push(['/onaylar', 'nav.approvals']);
-  items.push(['/mobil', 'nav.mobile']);
-  items.push(['/yardim', 'nav.help']);
+  // Sol menü: ilgili sayfalar tek başlıkta toplanır, sayfaların üstünde sekme olarak görünür. Sayfa adresleri değişmez (eski bağlantılar çalışır).
+  type Tab = [string, string, boolean];   // adres, ad anahtarı, bu kullanıcı görebilir mi
+  type Item = { key: string; tabs: Tab[] };
+  const isViewer = me.role === 'viewer';
+  const raw: Item[] = [
+    { key: 'nav.dashboard', tabs: [['/', 'nav.dashboard', true]] },
+    { key: 'nav.worklist', tabs: [['/gunluk', 'nav.worklist', true]] },
+    { key: 'nav.grpProducts', tabs: [['/urunler', 'nav.products', true], ['/eslesmeler', 'nav.matches', true]] },
+    { key: 'nav.grpAnalysis', tabs: [['/raporlar', 'nav.reports', true], ['/rakip-performansi', 'nav.performance', true], ['/en-cok-indirim', 'nav.topDiscounts', true], ['/mevsim-analizi', 'nav.season', true]] },
+    { key: 'nav.grpMarketing', tabs: [['/kampanyalar', 'nav.campaigns', can(me, 'marketing:read')], ['/indirim-takvimi', 'nav.discounts', can(me, 'marketing:read')], ['/rakip-durum', 'nav.status', can(me, 'marketing:read')]] },
+    { key: 'nav.grpPrice', tabs: [['/alarmlar', 'nav.alerts', true], ['/fiyat-onerisi', 'nav.pricing', !isViewer]] },
+    { key: 'nav.grpData', tabs: [['/kaynaklar', 'nav.sources', true], ['/ice-aktar', 'nav.import', can(me, 'catalog:write')]] },
+    { key: 'nav.approvals', tabs: [['/onaylar', 'nav.approvals', !isViewer]] },
+    { key: 'nav.mobile', tabs: [['/mobil', 'nav.mobile', true]] },
+    { key: 'nav.help', tabs: [['/yardim', 'nav.help', true]] },
+  ];
+  const all = raw.map((g) => ({ ...g, tabs: g.tabs.filter((x) => x[2]) })).filter((g) => g.tabs.length > 0);
   const admin: [string, string][] = [];
   if (can(me, 'user:manage')) admin.push(['/kullanicilar', 'nav.users']);
   if (can(me, 'audit:read')) admin.push(['/denetim', 'nav.audit']);
   const on = (h: string) => (h === '/' ? path === '/' : path.startsWith(h));
+  const current = all.find((g) => g.tabs.some(([h]) => on(h)));
+  const badge = (h: string) => (h === '/onaylar' && pendingApprovals > 0 ? <span className="badge b-warn" style={{ marginLeft: 6 }}>{pendingApprovals}</span> : h === '/rakip-durum' && newProducts > 0 ? <span className="badge b-warn" style={{ marginLeft: 6 }}>{newProducts}</span> : h === '/alarmlar' && openAlerts > 0 ? <span className="badge b-bad" style={{ marginLeft: 6 }}>{openAlerts}</span> : null);
   return (
     <MeCtx.Provider value={me}>
       <div className="shell">
         <aside className="side">
           <div className="nav-logo"><span className="logo-plate"><img src="/ragyu-logo.png" alt="Ragyu Kasap+" width={150} height={29} /></span><small>{t('app.short')}</small></div>
           <nav className="nav">
-            {!me.mustChangePassword && items.map(([h, k]) => <Link key={h} href={h} className={on(h) ? 'on' : ''}>{t(k)}{h === '/onaylar' && pendingApprovals > 0 && <span className="badge b-warn" style={{ marginLeft: 6 }}>{pendingApprovals}</span>}{h === '/rakip-durum' && newProducts > 0 && <span className="badge b-warn" style={{ marginLeft: 6 }}>{newProducts}</span>}{h === '/alarmlar' && openAlerts > 0 && <span className="badge b-bad" style={{ marginLeft: 6 }}>{openAlerts}</span>}</Link>)}
+            {!me.mustChangePassword && all.map((g) => <Link key={g.key} href={g.tabs[0][0]} className={g === current ? 'on' : ''}>{t(g.key)}{g.tabs.map(([h]) => <React.Fragment key={h}>{badge(h)}</React.Fragment>)}</Link>)}
             {!me.mustChangePassword && admin.length > 0 && <div className="sec">{t('nav.admin')}</div>}
             {!me.mustChangePassword && admin.map(([h, k]) => <Link key={h} href={h} className={on(h) ? 'on' : ''}>{t(k)}</Link>)}
             <Link href="/hesabim" className={on('/hesabim') ? 'on' : ''}>{t('nav.account')}</Link>
@@ -62,6 +74,7 @@ export function Shell({ children, title, sub, actions }: { children: React.React
         </aside>
         <main className="main">
           <div className="head"><div><h1>{title}</h1>{sub && <div className="sub">{sub}</div>}</div><div className="row">{actions}</div></div>
+          {!me.mustChangePassword && current && current.tabs.length > 1 && <nav className="tabs tablinks" aria-label={t(current.key)}>{current.tabs.map(([h, k]) => <Link key={h} href={h} className={on(h) ? 'on' : ''} aria-current={on(h) ? 'page' : undefined}>{t(k)}{badge(h)}</Link>)}</nav>}
           {children}
         </main>
       </div>
