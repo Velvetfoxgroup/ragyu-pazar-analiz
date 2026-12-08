@@ -20,6 +20,7 @@ export * from './price-alerts';
 export * from './pricing';
 export * from './season';
 export * from './campaigns';
+export * from './special-days';
 export * from './discount-calendar';
 export * from './rival-status';
 export * from './marketing-summary';

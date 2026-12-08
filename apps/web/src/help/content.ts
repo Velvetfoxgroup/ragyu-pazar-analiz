@@ -555,6 +555,7 @@ export const HELP: HelpSection[] = [
       '“Yeni” rozeti, son 3 günde ilk kez görülen kampanyadır. Sistemin bir siteyi ilk okuduğu gün orada zaten var olanlar “yeni” sayılmaz.',
       'Bir kampanya art arda iki okumada görünmezse “Biten”e geçer; başlığında bitiş tarihi yazıyorsa o tarih geçince de biter.',
       'Görsel afişlerin üzerindeki yazı, sunucudaki Tesseract programıyla okunur (görsel dışarı gönderilmez; aynı görsel tekrar okunmaz). Okunan yazıda indirim ifadesi varsa kampanya olur (satırda “afişteki yazı okundu” yazar). Süslü yazı tipleri, fotoğraf üstündeki küçük yazılar ve düşük kontrast zayıf okunur; okunamayan afişler kampanya sayılmaz, sayfanın altındaki “Okunamayan afişler” listesinde durur, merak ederseniz açıp bakın. Tesseract kurulu değilse sayfada uyarı çıkar; güncelleme için sunucuda docker compose up -d --build çalıştırılır.',
+      '“Özel günlere göre” sekmesi: başlığında, açıklamasında ya da afişindeki yazıda özel gün adı (Yılbaşı, Ramazan Bayramı, Kurban Bayramı, Black Friday / Efsane Cuma, Sevgililer, Anneler, Babalar Günü, Cumhuriyet Bayramı, 23 Nisan vb.) geçen kampanyaları özel güne göre ayrı listeler: hangi rakip, hangi kampanya (bağlantılı), teklif, ilk görüldüğü tarih, bitiş ve durum. Aynı kampanya diğer sekmelerde de ilgili özel gün rozetiyle görünür. Etiket yalnızca yazıdan çıkarılır; Türkçe harf ve büyük-küçük harf farkı önemsenmez. Afişin yazısı okunamadıysa ya da yazıda özel gün adı yoksa kampanya etiketlenmez. Mevsim ve bayram analizi sayfasında da seçili özel günün altında aynı liste çıkar. Sistem özel gün için ayrıca tarama yapmaz; aynı günlük kampanya okumasından yararlanır.',
       '“Okuma durumu” tablosu her sitenin son okumasını ve hatayı gösterir. “Sayfada kampanya bulunamadı” yazıyorsa o sitenin ana sayfasında kampanya yoktur ya da sayfa yapısı değişmiştir.',
     ],
     faq: [
@@ -563,7 +564,7 @@ export const HELP: HelpSection[] = [
       { q: 'Okumayı kapatmak istersem?', a: 'Sunucu yöneticisi işçi ayarlarına CAMPAIGN_SCAN=false ekleyerek günlük okumayı kapatabilir.' },
     ],
     images: [],
-    keywords: ['kampanya', 'indirim', 'afiş', 'okunamayan afiş', 'görsel okuma', 'tesseract', 'karşılaştırdığımız ürünlerde', 'banner', 'rakip kampanyası', 'ana sayfa', '3 al 2 öde', 'ücretsiz teslimat', 'yeni kampanya', 'pazarlama', 'duyuru'],
+    keywords: ['kampanya', 'özel gün', 'yılbaşı', 'bayram', 'black friday', 'özel günlere göre', 'indirim', 'afiş', 'okunamayan afiş', 'görsel okuma', 'tesseract', 'karşılaştırdığımız ürünlerde', 'banner', 'rakip kampanyası', 'ana sayfa', '3 al 2 öde', 'ücretsiz teslimat', 'yeni kampanya', 'pazarlama', 'duyuru'],
   },
   {
     id: 'indirim-takvimi', group: 'daily', href: '/indirim-takvimi', access: 'marketing:read', title: 'İndirim takvimi ve kampanya fırsatı',
@@ -719,6 +720,7 @@ export const HELP: HelpSection[] = [
       'Kıyas, özel günden önceki 28 günlük “normal dönem” ortalamasına göre yapılır; tablo, rakip bazında bu yılki ortalama değişimi, fiyatı değişen ürün sayısını, stoksuz kalmayı ve geçen yıla göre fiyatı gösterir.',
       '“Bu dönem için yeterli veri yok” uyarısı, sistemde tarama kaydı özel günden sonra başladığı veya onaylı eşleşmeli ürünler yeterince taranmadığı için hesap yapılamadığı anlamına gelir; bu bir hata değildir. Veri biriktikçe kaybolur.',
       '“Geçen yıla göre fiyat”: aynı rakip ve ürün için bu yılki özel gün fiyatının geçen yıla oranıdır (enflasyon dahil).',
+      'Sayfanın altında (yalnız pazarlama yetkisi olanlara) seçili özel güne ait rakip kampanyaları listelenir: başlığında o özel günün adı geçenler. Tablodaki fiyat analizi kampanya yazısına değil, taranan ürün fiyatlarına dayanır; kampanya listesi onu tamamlayan ayrı bir bilgidir.',
       'Tablonun altındaki not, yüklediğiniz geçen yıl verisiyle kaç ürünün kıyaslandığını ve geçen yılki ortalama değişimi (örn. %-7) yazar.',
     ],
     faq: [
