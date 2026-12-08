@@ -42,3 +42,21 @@ export function CampaignCard() {
     </div>
   );
 }
+
+const longDay = (d: string | null) => (d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
+
+/** Özel güne göre kampanya tablosu: rakip, kampanya (bağlantılı), teklif, ilk görüldüğü tarih, bitiş ve durum. */
+export function SpecialDayTable({ list }: { list: any[] }) {
+  return (
+    <table><thead><tr><th>Rakip</th><th>Kampanya</th><th>Teklif</th><th>İlk görüldü</th><th>Bitiş</th><th>Durum</th></tr></thead><tbody>
+      {list.map((c: any) => { const link = campaignLink(c); return <tr key={c.id}>
+        <td><b>{c.sourceName}</b></td>
+        <td style={{ minWidth: 260 }}>{link ? <a href={link} target="_blank" rel="noopener noreferrer">{c.title}</a> : c.title}{c.isNew && <span className="badge b-warn" style={{ marginLeft: 8 }}>Yeni</span>}
+          {c.description && <div className="sub">{c.description}</div>}</td>
+        <td>{c.offerText ?? '—'}</td>
+        <td className="nowrap">{longDay(c.firstSeenAt)}</td>
+        <td className="nowrap">{longDay(c.endsAt)}</td>
+        <td>{c.goneAt ? <span className="sub">Bitti ({longDay(c.goneAt)})</span> : <span className="badge b-good">Devam ediyor</span>}</td></tr>; })}
+    </tbody></table>
+  );
+}

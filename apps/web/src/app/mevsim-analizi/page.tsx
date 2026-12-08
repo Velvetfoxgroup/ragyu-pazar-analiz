@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { Shell, useLoad, Err, Loading, useMe, can } from '@/components/ui';
 import { dt, pct } from '@/lib/format';
+import { SpecialDayTable } from '@/components/campaigns';
 
 const d = (s: string) => new Date(s + 'T00:00:00Z').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const range = (e: any) => (e.start === e.end ? d(e.start) : `${d(e.start)} – ${d(e.end)}`);
@@ -27,6 +28,16 @@ function History({ onChanged }: { onChanged: () => void }) {
   </div>;
 }
 
+/** Seçilen özel güne ait rakip kampanyaları (başlık/açıklama/afiş yazısında özel gün adı geçenler). Yalnız pazarlama yetkisi olanlara gösterilir. */
+function EventCampaigns({ id, label }: { id: string; label: string }) {
+  const { data: r, error, loading } = useLoad(() => api<any>('/campaigns/by-event', { query: { event: id } }), [id]);
+  if (!r) return <><Err msg={error} /><Loading on={loading} /></>;
+  return <div className="card tw"><h3>{label} kampanyaları <span className="sub">({r.campaigns.length})</span></h3>
+    {r.campaigns.length === 0 ? <div className="muted">Bu özel günün adını taşıyan rakip kampanyası bulunmadı. Rakiplerin ana sayfasındaki kampanyalar günde bir okunur; kampanyanın başlığında, açıklamasında ya da afişinde özel günün adı geçmelidir.</div> : <>
+      <div className="sub">Yalnız adında “{label}” geçen kampanyalar gösterilir. Tüm özel günler için Pazarlama başlığındaki Rakip kampanyaları sayfasının “Özel günlere göre” sekmesine bakın.</div>
+      <SpecialDayTable list={r.campaigns} /></>}</div>;
+}
+
 function Report({ id }: { id: string }) {
   const { data: r, error, loading } = useLoad(() => api<any>('/season/report', { query: { event: id } }), [id]);
   if (!r) return <><Err msg={error} /><Loading on={loading} /></>;
@@ -48,7 +59,7 @@ function Report({ id }: { id: string }) {
 }
 
 function Inner() {
-  const ev = useLoad(() => api<any>('/season/events'), []); const [sel, setSel] = useState<string | null>(null);
+  const me = useMe(); const ev = useLoad(() => api<any>('/season/events'), []); const [sel, setSel] = useState<string | null>(null);
   if (!ev.data) return <><Err msg={ev.error} /><Loading on={ev.loading} /></>;
   const list: any[] = ev.data.events; const started = list.filter((e) => e.status !== 'upcoming');
   const def = (started.length ? started[started.length - 1] : list.find((e) => e.status === 'upcoming'))?.id; const cur = sel ?? def;
@@ -57,6 +68,7 @@ function Inner() {
     <div className="row" style={{ marginBottom: 10, alignItems: 'center' }}><span>Özel gün:</span>
       <select value={cur ?? ''} onChange={(e) => setSel(e.target.value)}>{list.map((e) => <option key={e.id} value={e.id}>{e.label} {e.year} · {range(e)} ({ST[e.status]})</option>)}</select></div>
     {cur && <Report id={cur} />}
+    {cur && can(me, 'marketing:read') && <EventCampaigns id={cur} label={list.find((e) => e.id === cur)?.label ?? ''} />}
     <History onChanged={ev.reload} />
   </>;
 }
