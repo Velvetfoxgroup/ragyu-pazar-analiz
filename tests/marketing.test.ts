@@ -88,3 +88,17 @@ describe('Kampanya fırsatı ve takvim API', () => {
     expect((await admin.get('/api/marketing/opportunities')).body.rows).toHaveLength(0);
   });
 });
+
+describe('En çok indirim uygulanan ürünler (saf)', () => {
+  it('ürün, sektör, kategori ve rakip bazında toplar; eşleşen ürünler Ragyu ürünü altında birleşir', async () => {
+    const { buildTopDiscounts } = await import('@ragyu/core');
+    const m = (cp: string, src: string, depth: number, at = '2026-12-01T10:00:00Z'): any => ({ id: cp + src + depth + at, at, sourceId: src, sourceName: src, competitorProductId: cp, trackedUrlId: 't', title: 't' + cp, kind: 'indirim', depthPct: depth, oldPrice: null, newPrice: null, newUnitPrice: '100' });
+    const info = new Map([['a1', { ownName: 'Dana Kıyma', category: 'Kıyma', key: 'p:1' }], ['b1', { ownName: 'Dana Kıyma', category: 'Kıyma', key: 'p:1' }]]);
+    const r = buildTopDiscounts([m('a1', 'A', 10), m('a1', 'A', 20), m('b1', 'B', 15), m('c9', 'B', 30)], info);
+    expect(r.total).toBe(4); expect(r.products[0].moves).toBe(2); expect(r.products[0].avgDepthPct).toBe(15);
+    expect(r.sector[0]).toMatchObject({ name: 'Dana Kıyma', moves: 3, rivals: ['A', 'B'], matched: true, maxDepthPct: 20 });
+    expect(r.sector).toHaveLength(2); expect(r.categories).toEqual([{ category: 'Kıyma', products: 2, moves: 3, avgDepthPct: 15 }]);
+    expect(r.sources.map((s) => s.moves)).toEqual([2, 2]);
+    expect(buildTopDiscounts([], new Map()).total).toBe(0);
+  });
+});

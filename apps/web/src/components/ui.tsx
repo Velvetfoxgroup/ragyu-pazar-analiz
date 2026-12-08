@@ -35,7 +35,7 @@ export function Shell({ children, title, sub, actions }: { children: React.React
   const [pendingApprovals, setPendingApprovals] = useState(0);
   useEffect(() => { api<{ pending: number }>('/approvals/summary').then((r) => setPendingApprovals(r.pending)).catch(() => 0); }, [path]);
   if (!me) return <div className="login muted">{t('common.loading')}</div>;
-  const items: [string, string][] = [['/', 'nav.dashboard'], ['/gunluk', 'nav.worklist'], ['/urunler', 'nav.products'], ['/eslesmeler', 'nav.matches'], ['/raporlar', 'nav.reports'], ['/rakip-performansi', 'nav.performance'], ['/alarmlar', 'nav.alerts'], ['/mevsim-analizi', 'nav.season'],  ['/kaynaklar', 'nav.sources']];
+  const items: [string, string][] = [['/', 'nav.dashboard'], ['/gunluk', 'nav.worklist'], ['/urunler', 'nav.products'], ['/eslesmeler', 'nav.matches'], ['/raporlar', 'nav.reports'], ['/rakip-performansi', 'nav.performance'], ['/en-cok-indirim', 'nav.topDiscounts'], ['/alarmlar', 'nav.alerts'], ['/mevsim-analizi', 'nav.season'],  ['/kaynaklar', 'nav.sources']];
   if (can(me, 'marketing:read')) items.splice(items.findIndex(([h]) => h === '/alarmlar'), 0, ['/kampanyalar', 'nav.campaigns'], ['/indirim-takvimi', 'nav.discounts'], ['/rakip-durum', 'nav.status']);
   if (me.role !== 'viewer') items.splice(items.findIndex(([h]) => h === '/alarmlar') + 1, 0, ['/fiyat-onerisi', 'nav.pricing']);
   if (can(me, 'catalog:write')) items.push(['/ice-aktar', 'nav.import']);
