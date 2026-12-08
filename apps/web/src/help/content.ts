@@ -99,7 +99,7 @@ export const HELP: HelpSection[] = [
       'Salt okunur yönetici: gösterge panelini ve raporları görür, hiçbir şeyi değiştiremez. Maliyet ve “Fiyat önerisi ve marj” sayfası bu rolden gizlidir.',
     ],
     faq: [
-      { q: 'Neden “Fiyat önerisi ve marj” menüsünü göremiyorum?', a: 'Bu sayfa maliyet bilgisi içerdiği için salt okunur yöneticilere kapalıdır.' },
+      { q: 'Neden “Fiyat takibi” altında “Fiyat önerisi ve marj” sekmesini göremiyorum?', a: 'Bu sayfa maliyet bilgisi içerdiği için salt okunur yöneticilere kapalıdır.' },
       { q: 'Rolümü kim değiştirir?', a: 'Yalnızca sistem yöneticisi, “Çalışan hesapları” sayfasından.' },
     ],
     images: [],
@@ -136,7 +136,7 @@ export const HELP: HelpSection[] = [
       'Bu Yardım sayfasına menünün altındaki “Yardım” başlığından ulaşırsınız.',
     ],
     reading: [
-      'Menüdeki kırmızı sayı, okunmamış fiyat alarmı sayısıdır.',
+      '“Fiyat takibi” başlığındaki kırmızı sayı, okunmamış fiyat alarmı sayısıdır. Birbirine yakın sayfalar tek başlıkta toplanmıştır; başlığı açınca sayfanın üstünde sekmeler görürsünüz (örn. Raporlar ve analiz: Raporlar, Rakip performansı, En çok indirim, Mevsim ve bayram).',
       'Sayfanın en üstündeki büyük başlığın altında o sayfanın ne işe yaradığını anlatan kısa bir cümle bulunur.',
     ],
     faq: [{ q: 'Menüde bazı başlıkları göremiyorum.', a: 'Rolünüze açık olmayan sayfalar gizlenir (bkz. “Roller ve yetkiler”).' }],
@@ -200,7 +200,7 @@ export const HELP: HelpSection[] = [
     summary: 'Tüm Ragyu ürünlerini, kilogram fiyatlarını ve rakiplere göre konumlarını bir tabloda görürsünüz.',
     purpose: 'Ürün bazında “rakipler ne fiyatta, biz nerede duruyoruz?” sorusunu cevaplar. Arama, süzme, Excel/CSV alma ve yeni ürün ekleme buradan yapılır.',
     steps: [
-      'Sol menüden “Ürünler”i açın.',
+      'Sol menüden “Ürünler ve eşleşmeler”i açın; “Ürünler” sekmesi açılır.',
       'Üstteki arama kutusuna ürün adı, kodu veya SKU yazın. Kategori, Etiket ve “Rakip stok durumu” seçicileriyle listeyi daraltın (etiketleri ürün sayfasından verirsiniz).',
       '“Yalnızca onaylı eşleşmesi olmayanlar” ve “Yalnızca gramajı şüpheli olanlar” kutularıyla sorunlu ürünleri öne çıkarın.',
       'Renkli etiketlere (En pahalı, Ortalamadan pahalı, En ucuz…) tıklayarak yalnızca o konumdaki ürünleri listeleyin.',
@@ -381,7 +381,7 @@ export const HELP: HelpSection[] = [
     summary: 'Dokuz rapor sekmesi vardır; hepsi aynı süzgeçleri kullanır ve Excel veya CSV olarak indirilebilir.',
     purpose: 'Fiyat durumunu yöneticilere sunmaya hazır, açıklamalı raporlar halinde verir. Hangi tekliflerin hesaba katıldığı ve hangilerinin dışlandığı şeffaf biçimde gösterilir.',
     steps: [
-      'Sol menüden “Raporlar”ı açın ve üstteki sekmelerden birini seçin.',
+      'Sol menüden “Raporlar ve analiz”i açın, üstte “Raporlar” sekmesini seçin, sonra alttaki sekmelerden birini seçin.',
       'Süzgeçlerle raporu daraltın: ürün adı/kodu, kategori, tarih aralığı, stok durumu, fiyat esası (indirimli satış fiyatı veya liste fiyatı) ve “Kargo dahil”.',
       'Sayfanın üstündeki mavi “Hesap kuralı” kutusunu okuyun; raporun nasıl hesaplandığı ve hangi anın verisi olduğu orada yazar.',
       'Raporu dışarı almak için “Excel indir” veya “CSV indir” düğmelerini kullanın. “PDF indir” düğmesi, sekmelerden hazır olanlar için biçimlendirilmiş PDF üretir.',
@@ -496,7 +496,7 @@ export const HELP: HelpSection[] = [
     summary: 'Hangi rakip fiyatını ne sıklıkla değiştiriyor, hangi ürünlerde sık stoksuz kalıyor?',
     purpose: 'Rakiplerin davranışını anlamak için: fiyatını çok oynatan rakibi daha sık izlemek, sık stoksuz kalan üründe fırsat aramak mümkün olur.',
     steps: [
-      'Sol menüden “Rakip performansı”nı açın ve üstten dönemi seçin (Son 7, 30, 90, 180 gün veya Son 1 yıl).',
+      'Sol menüden “Raporlar ve analiz”i açın, üstte “Rakip performansı” sekmesini seçin ve dönemi seçin (Son 7, 30, 90, 180 gün veya Son 1 yıl).',
       '“Fiyat değiştirme sıklığı” sekmesinde her rakibin satırını okuyun.',
       '“Stoksuz kalma” sekmesine geçip hangi rakibin hangi ürünlerde sık stoksuz kaldığına bakın; bir satıra tıklayınca etkilenen ürünler açılır.',
     ],
@@ -546,7 +546,7 @@ export const HELP: HelpSection[] = [
     summary: 'Rakip sitelerin ana sayfasındaki kampanyaları her gün okur; yenileri Gösterge panelinde gösterir.',
     purpose: 'Rakiplerin hangi kampanyayı ne zaman çıkardığını kendiniz siteleri gezmeden görmeniz için. Sistem günde bir kez her rakibin ana sayfasındaki afiş ve duyuruları (ve varsa “Kampanyalar” sayfasını) okur; kampanyanın kendi sayfasına da girip açıklamasına, bitiş tarihine ve içindeki ürünlere bakar. Siteyi yormamak için günde en çok birkaç sayfa açılır.',
     steps: [
-      'Gösterge panelinde “Rakip kampanyaları” kartına bakın: kaç kampanya görünüyor, kaçı yeni çıktı ve en yenileri listelenir. “Hepsini gör” sol menüdeki “Rakip kampanyaları” sayfasını açar.',
+      'Gösterge panelinde “Rakip kampanyaları” kartına bakın: kaç kampanya görünüyor, kaçı yeni çıktı ve en yenileri listelenir. “Hepsini gör” sol menüdeki “Pazarlama” başlığının “Rakip kampanyaları” sekmesini açar.',
       'Sayfada kampanyalar rakibe göre sade tablolar halinde listelenir: kampanya adı, açıklaması, teklif (örn. %15 indirim), bitiş tarihi ve ürünler. İki sekme vardır: “Kampanyalar” ve “Biten” (son 14 günde ana sayfadan kalkanlar). Yalnızca somut teklifi olan (indirim, yüzde, 3 al 2 öde, hediye, ücretsiz kargo) kampanya sayılır; logo, kategori ve genel tanıtım görselleri artık gösterilmez.',
       'Bir satırdaki başlığa tıklayınca rakibin kampanya sayfası yeni sekmede açılır; ayrıntıyı orada doğrulayın. “Karşılaştırdığımız ürünlerde” rozeti, kampanya sayfasındaki ürünlerden en az biri sizin eşleştirdiğiniz bir ürünse çıkar; üstteki kutuyla yalnız bunları süzebilirsiniz.',
       'Beklemek istemezseniz “Şimdi tara” düğmesine basın (tüm siteler ya da tek site). Aynı site 30 dakikada bir kez okunur.',
@@ -570,7 +570,7 @@ export const HELP: HelpSection[] = [
     summary: 'Rakiplerin ne zaman indirim yaptığını ve indirim yapılan ürünlerde sizin fiyatınızın durumunu gösterir.',
     purpose: 'Pazarlama için iki soruya yanıt verir: “Rakip hangi gün, hangi üründe indirim yapıyor?” ve “Rakip indirime girdiğinde benim fiyatım nerede kalıyor, karşı kampanya ne olmalı?”. Her ikisi de taramalarda zaten izlenen fiyat verisinden hesaplanır; rakip sitelere ek istek gitmez.',
     steps: [
-      'Sol menüden “İndirim takvimi ve fırsatlar”ı açın. İlk sekme “Fırsat önerisi”dir: son 3–30 günde rakibin indirim yaptığı ve hâlâ sürdürdüğü, eşleşmiş ürünleriniz listelenir.',
+      'Sol menüden “Pazarlama”yı açın, üstte “İndirim takvimi ve fırsatlar” sekmesini seçin. İlk sekme “Fırsat önerisi”dir: son 3–30 günde rakibin indirim yaptığı ve hâlâ sürdürdüğü, eşleşmiş ürünleriniz listelenir.',
       'Her satırda rakibin indirimi, rakibin ve sizin TL/kg fiyatınız ve bir öneri görürsünüz. “Karşı kampanya” rakibin TL/kg fiyatına eşitlemektir. Ürün için maliyet ve en düşük marj girdiyseniz (Fiyat önerisi ve marj sayfası) öneri bu sınırın altına inmez; sınırlandığında satırda yazar.',
       '“İndirim takvimi” sekmesinde dönemi seçin (30, 90, 180 gün): hangi günlerde daha çok indirim yapıldığı, bayram ve özel günlerde günlük hamle sayısının normal günlere göre kaç kat olduğu, rakip rakip özet ve son indirim hamleleri görünür.',
     ],
@@ -593,7 +593,7 @@ export const HELP: HelpSection[] = [
     summary: 'Hangi rakibin hangi ürüne ne sıklıkla ve ne oranda indirim yaptığını, sektörde en çok indirime giden ürünleri gösterir.',
     purpose: 'Taramalarda kaydedilen indirim hamlelerini (kalıcı kayıt) ürün, kategori ve rakip bazında toplar. Yeni veri toplamaz; rakip sitelere ek istek gitmez. Tüm kullanıcılar görebilir.',
     steps: [
-      'Sol menüden “En çok indirim uygulanan ürünler”i açın ya da Gösterge paneli ve Genel özet’teki aynı başlıklı bölüme bakın.',
+      'Sol menüden “Raporlar ve analiz”i açın, üstte “En çok indirim uygulanan ürünler” sekmesini seçin ya da Gösterge paneli ve Genel özet’teki aynı başlıklı bölüme bakın.',
       'Dönemi seçin (7, 30 ya da 90 gün). Üstte sektörde en çok indirime giden ürünler, altta kategori, rakip ve rakip-ürün tabloları vardır.',
     ],
     reading: [
@@ -611,7 +611,7 @@ export const HELP: HelpSection[] = [
     purpose: 'Pazarlama fırsatlarını tek yerde toplar: rakibin stoğu tükenen ürünü öne çıkarmak, sisteme giren yeni rakip ürünlerden haberdar olmak ve rakiplerin ücretsiz kargo sınırındaki değişiklikleri izlemek.',
     steps: [
       '“Rakip stok, yeni ürün ve kargo” sayfasını açın. “Stoğu biten rakipler” sekmesinde, eşleşmiş ürünlerinizde stoğu tükenen rakipler listelenir; sağdaki öneri, rakiplerin tamamı mı yoksa bir kısmı mı stoksuz olduğuna göre ürünü öne çıkarmayı ya da önce fiyatı gözden geçirmeyi söyler.',
-      '“Yeni rakip ürünler” sekmesinde sisteme yeni girmiş ve henüz hiçbir ürününüzle eşleşmemiş rakip ürünleri görürsünüz. Menüdeki sarı sayı okunmamış bildirim sayısıdır. Ürünü eşleştirmek için Eşleşmeler sayfasındaki “Yeni ürünler”e gidin; bildirimi “Okundu” ile kapatın.',
+      '“Yeni rakip ürünler” sekmesinde sisteme yeni girmiş ve henüz hiçbir ürününüzle eşleşmemiş rakip ürünleri görürsünüz. “Pazarlama” başlığındaki sarı sayı okunmamış bildirim sayısıdır. Ürünü eşleştirmek için Eşleşmeler sayfasındaki “Yeni ürünler”e gidin; bildirimi “Okundu” ile kapatın.',
       '“Kargo ve sepet koşulları” sekmesinde her rakibin ücretsiz kargo sınırı ve minimum sepet tutarı ile değişiklik geçmişi görünür.',
     ],
     reading: [
@@ -662,7 +662,7 @@ export const HELP: HelpSection[] = [
     ],
     reading: [
       'Her alarm ne olduğunu cümleyle yazar: örn. “Demo Kasap, Flank Steak fiyatı %22 düştü (… → … TL/kg)”. Sağdaki sütunlarda rakibin TL/kg’ı, sizin TL/kg’ınız ve yüzde fark yer alır.',
-      'Menüdeki kırmızı sayı okunmamış alarm sayısıdır.',
+      '“Fiyat takibi” başlığındaki kırmızı sayı okunmamış alarm sayısıdır.',
       '“Rakip bizim fiyatımızın altına inince” kuralı için ürünün onaylı bir eşleşmesi ve Ragyu fiyatı olmalıdır. Aynı durum için alarm yalnızca geçiş anında bir kez oluşur; tekrar tekrar uyarmaz.',
     ],
     faq: [
