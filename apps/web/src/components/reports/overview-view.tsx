@@ -11,10 +11,11 @@ import { SellerView } from './seller-view';
 import { SummaryView } from './summary-view';
 import { WeeklyView } from './weekly-view';
 import { MarketingView } from './marketing-view';
+import { TopDiscountsView } from '@/components/top-discounts';
 import { ComparisonTable, CheapestTable, SellerTable, SummaryTable, WeeklyTable } from './report-tables';
 import { dt } from '@/lib/format';
 
-export const OVERVIEW_PARTS = [['comparison', 'Ürün karşılaştırma'], ['cheapest', 'En ucuz satıcılar'], ['seller', 'Seçilen satıcıyla kıyas'], ['summary', 'Fiyat özeti'], ['weekly', 'Dönemsel fiyat değişimi']] as const;
+export const OVERVIEW_PARTS = [['comparison', 'Ürün karşılaştırma'], ['cheapest', 'En ucuz satıcılar'], ['seller', 'Seçilen satıcıyla kıyas'], ['summary', 'Fiyat özeti'], ['weekly', 'Dönemsel fiyat değişimi'], ['topdiscounts', 'En çok indirim uygulanan ürünler']] as const;
 export type OverviewPart = (typeof OVERVIEW_PARTS)[number][0] | 'marketing';
 /** Pazarlama özeti bölümü: yalnızca yanıtta `marketing` verisi varsa (şimdilik sistem yöneticisi) bulunur. */
 export const MARKETING_PART = ['marketing', 'Pazarlama özeti'] as const;
@@ -26,7 +27,7 @@ export function parseSections(v?: string | null, withMarketing = false): Overvie
   return out.length ? out : all;
 }
 
-export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData & { cheapest: any; sellers: { sourceId: string; name: string; rows: any[] }[]; sellerDefaulted: boolean; summary: any; weekly: any; sections?: string[]; marketing?: any } }) {
+export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData & { cheapest: any; sellers: { sourceId: string; name: string; rows: any[] }[]; sellerDefaulted: boolean; summary: any; weekly: any; sections?: string[]; marketing?: any; topDiscounts?: any } }) {
   const m = useMemo(() => buildComparisonModel(rows), [rows]);
   const insights = useMemo(() => buildOverviewInsights(m, data), [m, data]);
   const { inventory: inv, movers: mv, health: h } = data; const k = m.compared.length;
@@ -74,6 +75,7 @@ export function OverviewView({ rows, data }: { rows: any[]; data: OverviewData &
     </Section>}
     {has('summary') && <Section no={has('summary')!.no} title={has('summary')!.title}><SummaryView data={{ ...data.summary, rows }} /><SummaryTable rows={rows} data={data.summary} compact /></Section>}
     {has('weekly') && <Section no={has('weekly')!.no} title={has('weekly')!.title} note={`Dönem: ${dt(data.weekly.meta.from)} → ${dt(data.weekly.meta.to)}. Her uçta o anda geçerli güvenilir gözlem kullanılır.`}><WeeklyView rows={data.weekly.rows} /><WeeklyTable rows={data.weekly.rows} /></Section>}
+    {has('topdiscounts') && data.topDiscounts && <Section no={has('topdiscounts')!.no} title={has('topdiscounts')!.title} note={`Son ${data.topDiscounts.windowDays} gün.`}><TopDiscountsView data={data.topDiscounts} compact /></Section>}
     {has('marketing') && data.marketing && <Section no={has('marketing')!.no} title={has('marketing')!.title} note={`Dönem: ${dt(data.marketing.meta.from)} → ${dt(data.marketing.meta.to)}.`}><MarketingView data={data.marketing} /></Section>}
   </div>;
 }

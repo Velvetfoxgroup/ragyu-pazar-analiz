@@ -589,6 +589,23 @@ export const HELP: HelpSection[] = [
     keywords: ['indirim', 'takvim', 'hafta sonu', 'bayram', 'karşı kampanya', 'fırsat', 'rakip indirimi', 'pazarlama', 'fiyat düşüşü', 'öne çıkma'],
   },
   {
+    id: 'en-cok-indirim', group: 'daily', href: '/en-cok-indirim', title: 'En çok indirim uygulanan ürünler',
+    summary: 'Hangi rakibin hangi ürüne ne sıklıkla ve ne oranda indirim yaptığını, sektörde en çok indirime giden ürünleri gösterir.',
+    purpose: 'Taramalarda kaydedilen indirim hamlelerini (kalıcı kayıt) ürün, kategori ve rakip bazında toplar. Yeni veri toplamaz; rakip sitelere ek istek gitmez. Tüm kullanıcılar görebilir.',
+    steps: [
+      'Sol menüden “En çok indirim uygulanan ürünler”i açın ya da Gösterge paneli ve Genel özet’teki aynı başlıklı bölüme bakın.',
+      'Dönemi seçin (7, 30 ya da 90 gün). Üstte sektörde en çok indirime giden ürünler, altta kategori, rakip ve rakip-ürün tabloları vardır.',
+    ],
+    reading: [
+      '“İndirim sayısı”: dönemde ürünün kaç kez yeni indirime girdiği ya da fiyatının en az %5 düştüğü. Ortalama oran bu hamlelerin ortalama derinliğidir.',
+      'Aynı ürünü birden fazla rakip indirime sokmuşsa (onaylı eşleşme varsa) tek satırda birleşir. Kategori listesi yalnızca onaylı eşleşmesi olan ürünleri kapsar.',
+      'Bir sitenin ilk okunduğu günde zaten var olan indirimler sayılmaz. Sistemde az veri varsa sayılar eksik olur; ekranda uyarı çıkar.',
+    ],
+    faq: [{ q: 'Liste neden boş?', a: 'Seçilen dönemde fiyatı düşen ya da yeni indirime giren rakip ürünü kaydedilmemiştir. Dönemi 90 güne çıkarın ya da veri biriktirmek için bekleyin.' }],
+    images: [],
+    keywords: ['en çok indirim', 'indirim', 'sektör', 'rakip indirimi', 'kategori', 'indirim oranı', 'indirim sayısı'],
+  },
+  {
     id: 'rakip-durum', group: 'daily', href: '/rakip-durum', access: 'marketing:read', title: 'Rakip stok, yeni ürün ve kargo koşulları',
     summary: 'Rakibin stoğu bitince, yeni ürün girince ve kargo koşulu değişince bilgi verir.',
     purpose: 'Pazarlama fırsatlarını tek yerde toplar: rakibin stoğu tükenen ürünü öne çıkarmak, sisteme giren yeni rakip ürünlerden haberdar olmak ve rakiplerin ücretsiz kargo sınırındaki değişiklikleri izlemek.',

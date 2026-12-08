@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Param, Query, Req, Res } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { ReportFilters, comparison, cheapest, sellerCompare, summary, overview, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, toCsv, heatmap, categoryReport, competitorPerformance, marketingSummary, can, XlsxCol, POSITION_LABEL } from '@ragyu/core';
+import { ReportFilters, comparison, cheapest, sellerCompare, summary, overview, periodChange, dashboard, worklist, priceChanges, unmatched, toXlsx, toCsv, heatmap, categoryReport, competitorPerformance, marketingSummary, topDiscounts, can, XlsxCol, POSITION_LABEL } from '@ragyu/core';
 import { DB, COOKIE, CurrentUser, AuthUser, httpErr, auditFrom } from './infra';
 import { ReportPdfService, PDF_REPORTS } from './report-pdf';
 
@@ -55,7 +55,8 @@ export class ReportsController {
       if ((to && isNaN(to.getTime())) || (from && isNaN(from.getTime()))) throw httpErr(400, 'Tarih geçersiz.', 'validation');
       const ov = await overview(this.db, u.orgId, f, { sellerSourceIds: [...(q.sellerSourceIds ?? '').split(','), q.sellerSourceId ?? ''].map((x) => x.trim()).filter(Boolean), from, to });
       // Pazarlama bölümü yalnızca yetkili rollerin yanıtına girer (şimdilik sistem yöneticisi).
-      return res.json(can(u.role, 'marketing:read') ? { ...ov, marketing: await marketingSummary(this.db, u.orgId, { from, to }) } : ov); }
+      const withTop = { ...ov, topDiscounts: await topDiscounts(this.db, u.orgId, 30) };   // herkese açık bölüm
+      return res.json(can(u.role, 'marketing:read') ? { ...withTop, marketing: await marketingSummary(this.db, u.orgId, { from, to }) } : withTop); }
     const send = async (title: string, meta: any, cols: XlsxCol[], rows: any[], json: any) => {
       if (!xlsx) return res.json(json);
       if (csv) { res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}.csv"` }); return res.send(toCsv(cols, rows)); }
