@@ -24,3 +24,9 @@ backups/
 # Statik demo önizleme
 !docs/onizleme/
 !docs/onizleme/*.html
+
+# IT sertifikası (pfx/pem/key) ASLA depoya girmez
+deploy/certs/*
+!deploy/certs/.gitkeep
+*.pfx
+*.p12

@@ -106,6 +106,8 @@ Kendi ofis/VPN IP aralığınızı IT'den öğrenin. Yanlış yazarsanız kendin
 - **Yalnızca şirket içi ad** (internetten erişilmeyen): `.env` içine `TLS_MODE=tls internal` ekleyin. Tarayıcılar ilk girişte "güvenli değil" uyarısı verir; IT'nin kök sertifikayı çalışan bilgisayarlarına eklemesi gerekir (ayrıntı KURULUM.md bölüm 4).
 - **Yalnızca IP adresiyle** (alan adı yok): `.env` içinde `APP_DOMAIN=192.168.1.153` (sunucunun IP'si) ve `TLS_MODE=tls internal` yazın. Tarayıcıda `https://192.168.1.153` açıp sertifika uyarısını bir kez geçin (Gelişmiş → Devam et). `deploy/Caddyfile` başındaki `default_sni` ayarı IP ile girişte sertifikanın seçilmesini sağlar; kaldırmayın. IP değişirse `APP_DOMAIN`'i güncelleyip `docker compose up -d` çalıştırın.
 
+- **IT'nin verdiği sertifika (.pfx)**: Sunucuda (`velvet@velvetfox-linux`, `/srv/ragyu-pazar-analiz` içinde) şunu çalıştırın: `./deploy/sertifika-kur.sh /yol/sertifika.pfx`. Betik pfx şifresini gizli sorar, sertifika ve anahtarı `deploy/certs/` içine çıkarır (git'e girmez), `.env` içindeki `TLS_MODE` satırını yazar ve proxy'yi yeniden başlatır. `APP_DOMAIN`, sertifikadaki alan adıyla aynı olmalı (IP değil) ve VPN'de bu ad sunucunun IP'sine çözülmelidir. Sertifika yenilenince aynı komut yeni pfx ile tekrar çalıştırılır. Eski kendi imzalı moda dönmek için `.env` içinde `TLS_MODE=tls internal` yazıp `docker compose up -d proxy`.
+
 ---
 
 ## 6. Başlatma

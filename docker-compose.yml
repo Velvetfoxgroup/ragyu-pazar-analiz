@@ -41,7 +41,7 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     ports: ["80:80", "443:443"]
-    volumes: [./deploy/Caddyfile:/etc/caddy/Caddyfile:ro, caddy_data:/data, caddy_config:/config]
+    volumes: [./deploy/Caddyfile:/etc/caddy/Caddyfile:ro, ./deploy/certs:/certs:ro, caddy_data:/data, caddy_config:/config]
     environment: { APP_DOMAIN: "${APP_DOMAIN:?APP_DOMAIN .env içinde tanımlı olmalı}", ALLOWED_CIDRS: "${ALLOWED_CIDRS:-0.0.0.0/0 ::/0}", TLS_MODE: "${TLS_MODE:-}" }
     depends_on: [web, api]
     networks: [internal, edge]
