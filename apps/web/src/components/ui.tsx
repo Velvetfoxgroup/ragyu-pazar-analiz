@@ -30,6 +30,17 @@ export function Shell({ children, title, sub, actions }: { children: React.React
     api<Me>('/auth/me').then((m) => { if (m.mustChangePassword && path !== '/hesabim') router.replace('/hesabim'); setMe(m); }).catch(() => router.replace('/login'));
   }, [path, router]);
   useEffect(() => { api<{ open: number }>('/price-alerts/summary').then((r) => setOpenAlerts(r.open)).catch(() => 0); }, [path]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => { setMenuOpen(false); }, [path]);
+  // Telefonda tablolar kart görünümüne dönüşür: her hücreye sütun başlığı etiket olarak yazılır (yalnız CSS kullanır, masaüstünü etkilemez)
+  useEffect(() => {
+    const label = () => document.querySelectorAll<HTMLTableElement>('.main table').forEach((tb) => {
+      const heads = Array.from(tb.querySelectorAll('thead th')).map((h) => (h.textContent || '').trim());
+      if (!heads.length) return;
+      tb.querySelectorAll<HTMLTableRowElement>('tbody tr').forEach((tr) => Array.from(tr.children).forEach((c, i) => { if (!c.hasAttribute('data-label') && heads[i]) c.setAttribute('data-label', heads[i]); }));
+    });
+    label(); const mo = new MutationObserver(label); mo.observe(document.body, { childList: true, subtree: true }); return () => mo.disconnect();
+  }, []);
   const [newProducts, setNewProducts] = useState(0);
   useEffect(() => { api<{ newProducts: number }>('/marketing/summary').then((r) => setNewProducts(r.newProducts)).catch(() => 0); }, [path]);
   const [pendingApprovals, setPendingApprovals] = useState(0);
@@ -61,7 +72,9 @@ export function Shell({ children, title, sub, actions }: { children: React.React
   return (
     <MeCtx.Provider value={me}>
       <div className="shell">
-        <aside className="side">
+        <header className="mtop"><span className="logo-plate"><img src="/ragyu-logo.png" alt="Ragyu Kasap+" width={120} height={23} /></span><button className="mburger" aria-label="Menü" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>{menuOpen ? '✕' : '☰'}</button></header>
+        {menuOpen && <div className="mscrim" onClick={() => setMenuOpen(false)} />}
+        <aside className={'side' + (menuOpen ? ' open' : '')}>
           <div className="nav-logo"><span className="logo-plate"><img src="/ragyu-logo.png" alt="Ragyu Kasap+" width={150} height={29} /></span><small>{t('app.short')}</small></div>
           <nav className="nav">
             {!me.mustChangePassword && all.map((g) => <Link key={g.key} href={g.tabs[0][0]} className={g === current ? 'on' : ''}>{t(g.key)}{g.tabs.map(([h]) => <React.Fragment key={h}>{badge(h)}</React.Fragment>)}</Link>)}

@@ -31,7 +31,8 @@ details>summary{cursor:pointer;color:var(--brand)}
 
 .logo-plate{display:inline-block;line-height:0}.logo-plate img{display:block;height:auto}.nav-logo{padding:2px 6px 14px}.nav-logo small{display:block;color:var(--muted);font-weight:500;font-size:12px;margin-top:8px;line-height:1.3}
 /* Logo mavi/şeffaf; koyu temada beyaz zemin üzerinde gösterilir */
-@media (prefers-color-scheme:dark){.logo-plate{background:#fff;border-radius:10px;padding:8px 10px}}
+/* Logo her zaman beyaz rozet üzerinde: koyu ve açık temada net okunur */
+.logo-plate{background:#fff;border-radius:10px;padding:8px 10px}
 .drawer-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:60;display:flex;justify-content:flex-end}
 .drawer{background:var(--panel);width:min(480px,100%);height:100%;overflow:auto;padding:20px;box-shadow:-8px 0 24px rgba(0,0,0,.2)}
 .drawer-h{display:flex;align-items:center;gap:10px;margin-bottom:8px}.drawer-h h2{margin:0;flex:1}
@@ -62,3 +63,40 @@ details>summary{cursor:pointer;color:var(--brand)}
 .help-group{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:26px 0 10px;border-bottom:1px solid var(--line);padding-bottom:4px}
 .help-faq details{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:6px 0}.help-faq summary{color:var(--ink);font-weight:600}.help-faq p{margin:8px 0 2px}
 @media(max-width:900px){.help-wrap{grid-template-columns:1fr}.help-toc{position:static;max-height:none}}
+
+/* Telefon: sade üst çubuk (logo + menü düğmesi), menü açılır çekmece, içerik tam genişlik */
+.mtop,.mscrim{display:none}
+@media(max-width:900px){
+ html,body{overflow-x:hidden}
+ .mtop{display:flex;position:sticky;top:0;z-index:90;align-items:center;justify-content:space-between;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 12px}
+ .mtop .logo-plate{padding:5px 8px}.mtop .logo-plate img{width:110px;height:auto}
+ .mburger{font-size:22px;line-height:1;width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer}
+ .mscrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:75}
+ .side{display:none;position:fixed;top:0;right:0;bottom:0;left:auto;width:min(82vw,320px);height:100%;z-index:80;overflow:auto;border-left:1px solid var(--line);border-bottom:0;padding-top:64px}
+ .side.open{display:block}
+ .side .nav-logo{display:none}
+ .nav{display:block}.nav a{padding:12px 10px}.nav .sec{display:block}
+ .main{padding:12px;width:100%;max-width:100vw;overflow-x:hidden}
+ .card,.stat{padding:12px}
+ .head{flex-direction:column;align-items:stretch}
+ .head .row{width:100%}
+ .tabs{flex-wrap:wrap}.tabs a,.tabs button{padding:8px 10px}
+ .main img,.main svg,.main canvas{max-width:100%;height:auto}
+ .main .row>*,.main .field,.main input,.main select,.main textarea{max-width:100%}
+ .main input:not([type=checkbox]):not([type=radio]),.main select{width:100%}
+ .modal{padding:14px}
+ .trunc{max-width:100%}
+ .tw{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+ .pcard{grid-template-columns:1fr}
+ .grid.g3{grid-template-columns:1fr}
+ .main table,.main table tbody,.main table tr,.main table td{display:block;width:100%}
+ .main table thead{display:none}
+ .main table tr{border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin-bottom:10px;background:var(--panel)}
+ .main table td{border-bottom:1px dashed var(--line);padding:6px 0;text-align:left!important;overflow-wrap:anywhere}
+ .main table td:last-child{border-bottom:0}
+ .main table td[data-label]::before{content:attr(data-label);display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+ .main table td[colspan]{width:100%}
+ .main table tfoot,.main table tfoot tr,.main table tfoot td{display:block;width:100%}
+ .tw{overflow-x:visible}
+ tr:hover td{background:none}
+}
